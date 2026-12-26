@@ -1,9 +1,20 @@
-# Static Ride Finder Pro site
+# Backend + static frontend served by the Node.js web service.
+# Deployment is intentionally disabled until the owner approves hosting and database costs.
 services:
   - type: web
     name: ride-finder-pro
-    runtime: static
-    buildCommand: echo "No build step required"
-    staticPublishPath: .
-    branch: main
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
     autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: OWNER_ADMIN_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "false"
