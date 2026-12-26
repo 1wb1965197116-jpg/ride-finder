@@ -95,6 +95,8 @@ app.get('/api/providers', requireDatabase, async (req, res, next) => {
     const destination = cleanText(req.query.destination, 120);
     const passengers = Math.min(100, Math.max(1, Number.parseInt(req.query.passengers || '1', 10) || 1));
     const params = [];
+    const pickupParam = params.length + 1;
+    const destinationParam = params.length + 2;
     let where = 'WHERE p.active = TRUE';
     if (area) { params.push('%' + area + '%'); where += ' AND p.service_area ILIKE 
     const result = await pool.query(
@@ -110,8 +112,8 @@ app.get('/api/providers', requireDatabase, async (req, res, next) => {
            AND currency = 'USD'
            AND (expires_at IS NULL OR expires_at > NOW())
            AND (passenger_capacity IS NULL OR passenger_capacity >= ${passengers})
-           AND (pickup_area IS NULL OR (${params.length + 1}::text IS NOT NULL AND pickup_area ILIKE '%' || ${params.length + 1} || '%'))
-           AND (destination_area IS NULL OR (${params.length + 2}::text IS NOT NULL AND destination_area ILIKE '%' || ${params.length + 2} || '%'))
+           AND (pickup_area IS NULL OR (${pickupParam}::text IS NOT NULL AND pickup_area ILIKE '%' || ${pickupParam} || '%'))
+           AND (destination_area IS NULL OR (${destinationParam}::text IS NOT NULL AND destination_area ILIKE '%' || ${destinationParam} || '%'))
          ORDER BY amount_cents ASC LIMIT 1
        ) f ON TRUE
        ${where}
