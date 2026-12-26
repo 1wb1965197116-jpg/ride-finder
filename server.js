@@ -170,7 +170,9 @@ app.post('/api/owner/providers/:id/fares', requireDatabase, requireAdmin, async 
   } catch (error) { next(error); }
 });
 
-app.use(express.static(__dirname));
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
+app.get('/admin.html', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
 app.use((error, req, res, next) => {
   console.error('Request failed:', error.message);
   res.status(500).json({ error: 'An unexpected server error occurred.' });
