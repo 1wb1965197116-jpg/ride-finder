@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProvider, safeUrl } from '../server.js';
+import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness } from '../server.js';
 
 test('normalizes a valid provider record', () => {
   const provider = normalizeProvider({
@@ -33,3 +33,8 @@ test('accepts supported provider categories and leaves verification to moderatio
   assert.equal(provider.category,'van');
   assert.equal(provider.name,'Regional Van');
 });
+
+test('normalizes duplicate identity signals',()=>{assert.equal(normalizeMatchText('CITY-TAXI, LLC!'),'city taxi llc');assert.equal(normalizePhone('+1 (201) 555-0100'),'12015550100');assert.equal(websiteHost('https://www.example.com/book'),'example.com');});
+test('detects strong provider duplicate matches',()=>{const a={name:'Metro Taxi LLC',category:'taxi',service_area:'Jersey City NJ',phone:'+1 201 555 0100',website:'https://metro.example'};const b={name:'Metro Taxi, LLC',category:'taxi',service_area:'Jersey City, NJ',phone:'201-555-0100',website:'https://www.metro.example/contact'};assert.ok(duplicateScore(a,b).score>=5);});
+test('does not flag weak name similarity alone',()=>{assert.ok(duplicateScore({name:'City Cab',category:'taxi',service_area:'NJ'},{name:'City Car Service',category:'private_driver',service_area:'Barbados'}).score<5);});
+test('requires current sourced fares',()=>{const now=new Date('2026-12-26T12:00:00Z');assert.equal(fareFreshness({source_url:null,expires_at:'2026-12-30',effective_at:now},now),'missing_source');assert.equal(fareFreshness({source_url:'https://x.test',expires_at:null,effective_at:now},now),'missing_expiry');assert.equal(fareFreshness({source_url:'https://x.test',expires_at:'2026-12-25',effective_at:now},now),'expired');assert.equal(fareFreshness({source_url:'https://x.test',expires_at:'2026-12-30',effective_at:'2026-11-01'},now),'stale');assert.equal(fareFreshness({source_url:'https://x.test',expires_at:'2027-01-10',effective_at:'2026-12-20'},now),'current');});
