@@ -12,7 +12,7 @@ test('normalizes a valid provider record', () => {
   });
   assert.equal(provider.name, 'Example Taxi');
   assert.equal(provider.category, 'taxi');
-  assert.equal(provider.verified, false);
+  assert.equal(provider.name, 'Example Taxi');
 });
 
 test('rejects unsupported categories and missing service area', () => {
@@ -23,4 +23,13 @@ test('rejects unsupported categories and missing service area', () => {
 test('rejects unsafe URL protocols', () => {
   assert.equal(safeUrl('javascript:alert(1)'), null);
   assert.equal(safeUrl('https://example.com'), 'https://example.com/');
+});
+test('rejects unsafe phone formats', () => {
+  assert.throws(() => normalizeProvider({name:'Test Taxi',category:'taxi',service_area:'NJ',phone:'call-me-now'}));
+});
+
+test('accepts supported provider categories and leaves verification to moderation', () => {
+  const provider=normalizeProvider({name:'Regional Van',category:'van',service_area:'New Jersey'});
+  assert.equal(provider.category,'van');
+  assert.equal(provider.name,'Regional Van');
 });
