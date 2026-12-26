@@ -7,12 +7,12 @@ CREATE TABLE IF NOT EXISTS providers (
  phone TEXT, website TEXT, booking_url TEXT, service_area TEXT NOT NULL, description TEXT,
  active BOOLEAN NOT NULL DEFAULT FALSE, verified BOOLEAN NOT NULL DEFAULT FALSE,
  verification_notes TEXT, moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK(moderation_status IN ('pending','approved','rejected','suspended')),
- moderation_note TEXT, verified_at TIMESTAMPTZ,
+ moderation_note TEXT, rejection_reason TEXT, verified_at TIMESTAMPTZ,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'pending';
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS moderation_note TEXT;
-ALTER TABLE providers ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;\nALTER TABLE providers ADD COLUMN IF NOT EXISTS rejection_reason TEXT;\nALTER TABLE providers ADD COLUMN IF NOT EXISTS last_reviewed_at TIMESTAMPTZ;\nALTER TABLE providers ADD COLUMN IF NOT EXISTS next_review_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS provider_fares (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -34,7 +34,7 @@ ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS vehicle_class TEXT;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS luggage_capacity INTEGER;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'pending';
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS moderation_note TEXT;
-ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;\nALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 
 CREATE TABLE IF NOT EXISTS admin_audit_log (
  id BIGSERIAL PRIMARY KEY, action TEXT NOT NULL, entity_type TEXT NOT NULL,
@@ -45,4 +45,4 @@ ALTER TABLE admin_audit_log ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFA
 CREATE INDEX IF NOT EXISTS providers_area_active_idx ON providers(active,moderation_status,service_area);
 CREATE INDEX IF NOT EXISTS provider_fares_lookup_idx ON provider_fares(provider_id,moderation_status,verified,expires_at);
 CREATE INDEX IF NOT EXISTS provider_fares_price_idx ON provider_fares(amount_cents) WHERE verified=TRUE AND moderation_status='approved';
-CREATE INDEX IF NOT EXISTS provider_fares_history_idx ON provider_fares(provider_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS providers_review_due_idx ON providers(next_review_at) WHERE active=TRUE AND moderation_status='approved';\nCREATE INDEX IF NOT EXISTS provider_fares_expiry_idx ON provider_fares(expires_at) WHERE verified=TRUE AND moderation_status='approved';\nCREATE INDEX IF NOT EXISTS provider_fares_history_idx ON provider_fares(provider_id,created_at DESC);
