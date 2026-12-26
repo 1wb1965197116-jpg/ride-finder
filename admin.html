@@ -50,7 +50,7 @@
       </div>
       <label for="booking_url">Booking link</label><input id="booking_url" type="url" placeholder="https://">
       <label for="description">Description</label><textarea id="description" maxlength="1000"></textarea>
-      <label><input id="verified" type="checkbox" style="width:auto"> I checked this provider's details and approve it as verified</label>
+      <p class="muted">New providers always enter pending moderation. Approve them from the inventory after checking their identity and service area.</p>
       <label for="verification_notes">Verification notes</label><textarea id="verification_notes" maxlength="1000"></textarea>
       <button type="submit">Save provider</button>
     </form>
@@ -64,15 +64,20 @@
       <label for="amount">Fare amount (USD) *</label><input id="amount" type="number" min="0" step="0.01" required>
       <label for="fare_label">Fare description *</label><input id="fare_label" required maxlength="120" placeholder="Example: published airport flat fare">
       <div class="grid">
-        <div><label for="capacity">Passenger capacity</label><input id="capacity" type="number" min="1" max="100"></div>
-        <div><label for="expires">Expiry date/time</label><input id="expires" type="datetime-local"></div>
+        <div><label for="minCapacity">Minimum passengers</label><input id="minCapacity" type="number" min="1" max="100" value="1"></div>
+        <div><label for="capacity">Maximum passengers</label><input id="capacity" type="number" min="1" max="100"></div>
       </div>
+      <div class="grid">
+        <div><label for="vehicleClass">Vehicle size / class</label><select id="vehicleClass"><option value="">Any / not specified</option><option value="sedan">Sedan</option><option value="premium">Premium</option><option value="suv">SUV</option><option value="xl">XL</option><option value="van">Van</option><option value="minibus">Minibus</option><option value="wheelchair_accessible">Wheelchair accessible</option><option value="other">Other</option></select></div>
+        <div><label for="luggageCapacity">Large-bag capacity</label><input id="luggageCapacity" type="number" min="0" max="100"></div>
+      </div>
+      <label for="expires">Expiry date/time</label><input id="expires" type="datetime-local">
       <div class="grid">
         <div><label for="pickup">Pickup area</label><input id="pickup" maxlength="120"></div>
         <div><label for="destination">Destination area</label><input id="destination" maxlength="120"></div>
       </div>
       <label for="source">Source URL</label><input id="source" type="url" placeholder="https://">
-      <label><input id="fareVerified" type="checkbox" style="width:auto"> I checked this published fare and its source</label>
+      <p class="muted">Every new fare enters pending moderation. Use fare history to approve it only after checking the source and conditions.</p>
       <button type="submit">Publish fare</button>
     </form>
     <div id="fareStatus" class="status" role="status" aria-live="polite">No fare submitted.</div>
@@ -121,7 +126,7 @@
         const title = document.createElement('strong');
         title.textContent = p.name + ' · ' + p.category + ' · ' + p.service_area;
         const detail = document.createElement('p');
-        detail.textContent = (p.active ? 'Active' : 'Inactive') + ' · ' + (p.verified ? 'Provider verified' : 'Not verified') + (p.latest_fare_amount_cents != null ? ' · Latest fare: ' + (p.latest_fare_amount_cents / 100).toFixed(2) + ' ' + p.latest_fare_currency + (p.latest_fare_verified ? ' (verified)' : ' (unverified)') : ' · No fare record');
+        detail.textContent = 'Moderation: ' + p.moderation_status + (p.latest_fare_amount_cents != null ? ' · Latest fare: ' + (p.latest_fare_amount_cents / 100).toFixed(2) + ' ' + p.latest_fare_currency + ' · Fare status: ' + p.latest_fare_status : ' · No fare record');
         const edit = document.createElement('button');
         edit.type = 'button';
         edit.className = 'secondary';
@@ -135,13 +140,22 @@
           el('website').value = p.website || '';
           el('booking_url').value = p.booking_url || '';
           el('description').value = p.description || '';
-          el('verified').checked = p.verified === true;
+          
           el('verification_notes').value = p.verification_notes || '';
           el('providerForm').scrollIntoView({behavior:'smooth',block:'start'});
           message('providerStatus', 'Editing provider: ' + p.name + '. Save changes to update this record.');
           el('providerForm').querySelector('button[type="submit"]').textContent = 'Update provider';
         });
-        item.append(title, detail, edit);
+        const approve = document.createElement('button');
+        approve.type='button'; approve.className='secondary'; approve.textContent='Approve provider';
+        approve.addEventListener('click', async()=>{ try { await api('/api/owner/providers/'+encodeURIComponent(p.id)+'/moderation',{method:'PATCH',body:JSON.stringify({status:'approved',verified:true,note:'Owner reviewed provider details.'})}); el('loadProviders').click(); } catch(e){message('providerInventory',e.message);} });
+        const suspend = document.createElement('button');
+        suspend.type='button'; suspend.className='secondary'; suspend.textContent='Suspend provider';
+        suspend.addEventListener('click', async()=>{ try { await api('/api/owner/providers/'+encodeURIComponent(p.id)+'/moderation',{method:'PATCH',body:JSON.stringify({status:'suspended',note:'Owner suspended pending review.'})}); el('loadProviders').click(); } catch(e){message('providerInventory',e.message);} });
+        const historyButton = document.createElement('button');
+        historyButton.type='button'; historyButton.className='secondary'; historyButton.textContent='View fare history';
+        historyButton.addEventListener('click', async()=>{ try { const data=await api('/api/owner/providers/'+encodeURIComponent(p.id)+'/fares'); const panel=document.createElement('div'); panel.className='status fare-history'; panel.textContent='Fare history: '+data.fares.length+' record(s).'; data.fares.forEach(f=>{const row=document.createElement('p');row.textContent=(Number(f.amount_cents)/100).toFixed(2)+' '+f.currency+' · '+f.fare_label+' · '+(f.vehicle_class||'unspecified')+' · '+f.min_passengers+'–'+(f.passenger_capacity??'unlimited')+' passengers · '+f.moderation_status+' · '+new Date(f.created_at).toLocaleString();panel.append(row);if(f.moderation_status!=='approved'){const b=document.createElement('button');b.type='button';b.textContent='Approve fare';b.addEventListener('click',async()=>{try{await api('/api/owner/fares/'+encodeURIComponent(f.id)+'/moderation',{method:'PATCH',body:JSON.stringify({status:'approved',verified:true,note:'Owner checked source and conditions.'})});historyButton.click();}catch(e){message('providerInventory',e.message);}});panel.append(b);}});item.append(panel); } catch(e){message('providerInventory',e.message);} });
+        item.append(title, detail, edit, approve, suspend, historyButton);
         box.append(item);
       });
     } catch (error) { message('providerInventory', error.message); }
@@ -178,12 +192,13 @@
         amount_cents:Math.round(Number(el('amount').value) * 100),
         fare_label:el('fare_label').value,
         passenger_capacity:el('capacity').value ? Number(el('capacity').value) : null,
+        min_passengers:Number(el('minCapacity').value||1), vehicle_class:el('vehicleClass').value||null, luggage_capacity:el('luggageCapacity').value!==''?Number(el('luggageCapacity').value):null,
         pickup_area:el('pickup').value, destination_area:el('destination').value,
         source_url:el('source').value, expires_at:el('expires').value ? new Date(el('expires').value).toISOString() : null,
-        verified:el('fareVerified').checked
+        verified:false
       };
       const result = await api('/api/owner/providers/' + encodeURIComponent(currentProviderId) + '/fares', { method:'POST', body:JSON.stringify(data) });
-      message('fareStatus', 'Fare saved. Public price ranking: ' + (result.fare.verified ? 'eligible after expiry/source checks' : 'not eligible until verified.'));
+      message('fareStatus', 'Fare saved. It is pending moderation and will not appear publicly until approved.');
     } catch (error) { message('fareStatus', error.message); }
   });
 })();
