@@ -84,3 +84,12 @@ Run the full updated `schema.sql` against the PostgreSQL database before startin
 - The owner review queue flags stale, expired, missing-source, missing-expiry, and excessively long-expiry fare records. Historical fare records are retained; submit a new dated record instead of silently rewriting an old price.
 - These safeguards do not perform live website uptime checks or guarantee that a provider still honors a listed price. The owner must check the source and conditions before approving a fare.
 - Apply the updated full `schema.sql` before starting the API. This project remains undeployed; Render and RoadGuardian have not been changed.
+
+
+## Nationwide directory intake and source verification
+- Owners can bulk-import up to 100 provider records per request through `/api/owner/providers/import` using the owner token. Each record must include `directory_source_url` pointing to an official provider page or another source the owner can inspect.
+- Bulk imports are transactional: if a row fails validation, the batch is rolled back instead of partially imported.
+- All imported records are pending and hidden from public search. Strong duplicate matches are flagged and must be resolved in the duplicate review queue.
+- Provider approval requires a directory source URL and explicit owner verification. The source URL is evidence for manual review, not proof of current operation; the system does not scrape directories or claim to have live-checked a website.
+- The admin page includes a JSON import box. Use only real listings and review phone, service area, accessible-transport claims, and booking details before approval.
+- Apply the updated `schema.sql` before running the updated service. Deployment remains deferred.
