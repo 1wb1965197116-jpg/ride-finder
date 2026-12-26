@@ -53,3 +53,16 @@ The backend and shared-directory search integration are committed but not deploy
 4. Add API integration tests and operational monitoring.
 5. Deploy only after the owner approves the hosting plan and database cost.
 6. Optional RoadGuardian link later, by a simple link only after explicit approval.
+
+
+## Moderation, fare history, and vehicle comparison
+- Provider records enter `pending` moderation by default and remain hidden from public search until an owner approves them.
+- Owners can approve, reject, or suspend provider records. Public search only returns approved and active providers.
+- Fare submissions are append-only history records: a new price is never silently substituted for an older one. Each fare starts pending moderation; owners can review the dated history and approve a fare after checking its source.
+- Fare records include vehicle class (sedan, premium, SUV, XL, van, minibus, accessible), minimum and maximum passenger capacity, large-bag capacity, pickup/destination area, source URL, and expiry.
+- Search can filter by passenger count, bag count, and vehicle class. A fare is only comparable when the published fare meets those constraints; the cheapest comparable verified USD fare is shown first. Unknown prices are not treated as zero.
+- Existing provider/fare rows receive new moderation fields through the idempotent `schema.sql` ALTER statements. Previously entered records should be reviewed and approved again before appearing publicly.
+- Fare history is retained in `provider_fares`; moderation changes are recorded in `admin_audit_log`.
+
+## Database update before use
+Run the full updated `schema.sql` against the PostgreSQL database before starting the updated API. The SQL uses `IF NOT EXISTS` so it can add the new columns to an existing installation. This project is still not deployed and no hosted database has been created.
