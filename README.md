@@ -74,3 +74,13 @@ Run the full updated `schema.sql` against the PostgreSQL database before startin
 - Approved verified fares with an expiry date appear in a 30-day warning queue. Expired fares are automatically excluded from public fare ranking by the public search query.
 - Provider and fare moderation changes are recorded in the audit log. Review dates and rejection reasons are stored in PostgreSQL.
 - Run the updated `schema.sql` migration before starting the updated service. No hosted database has been created and no Render deployment has been performed.
+
+
+## Duplicate detection and fare freshness
+- Provider submissions are compared with existing non-rejected records using normalized names, phone numbers, website domains, category, and service area. Strong matches are flagged for owner review; the system never automatically merges or deletes provider records.
+- Possible duplicates are withheld from public search until the owner marks them as distinct or confirms the duplicate. Confirming a duplicate disables that provider record while preserving its record and fare history.
+- Every new fare requires an HTTP(S) source URL and an expiry date no more than 30 days in the future.
+- Public fare ranking requires an approved, verified USD fare with a source URL, a recent effective date (within 30 days), and an expiry date within the next 30 days.
+- The owner review queue flags stale, expired, missing-source, missing-expiry, and excessively long-expiry fare records. Historical fare records are retained; submit a new dated record instead of silently rewriting an old price.
+- These safeguards do not perform live website uptime checks or guarantee that a provider still honors a listed price. The owner must check the source and conditions before approving a fare.
+- Apply the updated full `schema.sql` before starting the API. This project remains undeployed; Render and RoadGuardian have not been changed.
