@@ -66,3 +66,11 @@ The backend and shared-directory search integration are committed but not deploy
 
 ## Database update before use
 Run the full updated `schema.sql` against the PostgreSQL database before starting the updated API. The SQL uses `IF NOT EXISTS` so it can add the new columns to an existing installation. This project is still not deployed and no hosted database has been created.
+
+
+## Owner verification queue and expiry warnings
+- The owner dashboard has a review queue for pending providers and pending fares, with approve and reject actions. Rejections require a written reason, retained in the record.
+- Approved providers receive a 90-day re-verification date. The queue warns 14 days before that date and provides an owner action to confirm the review and reset the 90-day cycle.
+- Approved verified fares with an expiry date appear in a 30-day warning queue. Expired fares are automatically excluded from public fare ranking by the public search query.
+- Provider and fare moderation changes are recorded in the audit log. Review dates and rejection reasons are stored in PostgreSQL.
+- Run the updated `schema.sql` migration before starting the updated service. No hosted database has been created and no Render deployment has been performed.
