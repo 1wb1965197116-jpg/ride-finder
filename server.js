@@ -123,6 +123,25 @@ app.get('/api/providers', requireDatabase, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get('/api/owner/providers', requireDatabase, requireAdmin, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT p.*,
+        f.id AS latest_fare_id, f.amount_cents AS latest_fare_amount_cents,
+        f.currency AS latest_fare_currency, f.fare_label AS latest_fare_label,
+        f.verified AS latest_fare_verified, f.expires_at AS latest_fare_expires_at
+       FROM providers p
+       LEFT JOIN LATERAL (
+         SELECT id, amount_cents, currency, fare_label, verified, expires_at
+         FROM provider_fares WHERE provider_id = p.id
+         ORDER BY created_at DESC LIMIT 1
+       ) f ON TRUE
+       ORDER BY p.updated_at DESC LIMIT 500`
+    );
+    res.json({ providers: result.rows });
+  } catch (error) { next(error); }
+});
+
 app.post('/api/owner/providers', requireDatabase, requireAdmin, async (req, res, next) => {
   try {
     const p = normalizeProvider(req.body);
