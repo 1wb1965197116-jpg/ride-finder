@@ -166,8 +166,7 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
 app.put('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const p=normalizeProvider(req.body);
-  const r=await pool.query(`UPDATE providers SET name=$1,category=$2,phone=$3,website=$4,booking_url=$5,service_area=$6,description=$7,verification_notes=$8,updated_at=NOW()
-   WHERE id=$9 RETURNING *`,[p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,req.params.id]);
+  const r=await pool.query(`UPDATE providers SET name=$1,category=$2,phone=$3,website=$4,booking_url=$5,service_area=$6,description=$7,verification_notes=$8,directory_source_url=$9,updated_at=NOW()\n   WHERE id=$10 RETURNING *`,[p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,p.directory_source_url,req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
   await audit(pool,'update','provider',req.params.id,{fields:'provider details'});res.json({provider:r.rows[0]});
  }catch(e){if(!e.code)return res.status(400).json({error:e.message});next(e);}
