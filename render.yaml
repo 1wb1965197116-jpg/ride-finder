@@ -1,0 +1,9 @@
+# Static Ride Finder Pro site
+services:
+  - type: web
+    name: ride-finder-pro
+    runtime: static
+    buildCommand: echo "No build step required"
+    staticPublishPath: .
+    branch: main
+    autoDeploy: false
