@@ -29,8 +29,11 @@ Render deployment is intentionally deferred. The current `render.yaml` describes
 ## Backend foundation added
 - Node.js 22 / Express API with health endpoint and public provider search.
 - PostgreSQL schema for shared providers, verified published fares, and owner audit events.
-- Owner-only provider create/update and fare publishing endpoints protected by the `OWNER_ADMIN_TOKEN` bearer token.
-- Provider input validation, HTTP(S)-only URLs, request-size limits, security headers, and API rate limiting.
+- Owner-only provider inventory, create/update, and fare publishing endpoints protected by the `OWNER_ADMIN_TOKEN` bearer token.
+- The owner page can load existing records and edit provider details.
+- The main trip screen can query the shared directory using pickup area, destination, and passenger count.
+- Provider and fare input validation, HTTP(S)-only URLs, source URL required for verified fares, future-expiry validation, request-size limits, security headers, and API rate limiting.
+- GitHub Actions checks install Node.js 22 dependencies, run the tests, and check server syntax on pushes and pull requests.
 - Public results sort verified, unexpired published fares cheapest-first. Unknown prices remain unranked after known fares; this is not a live Uber/Lyft quote engine.
 - Automated validation tests are included.
 
@@ -44,7 +47,7 @@ Render deployment is intentionally deferred. The current `render.yaml` describes
 The backend and shared-directory search integration are committed but not deployed; no database has been created. The owner token must be kept private. Do not mark a provider or fare verified until its details and source have actually been checked.
 
 ## Remaining work
-1. Expand owner management with provider listing/editing and stronger fare source/expiry validation.
+1. Add provider moderation states, fare history management, and richer route/vehicle comparability.
 2. Add moderation, verification dates/expiry controls, pagination, and richer comparable-fare rules.
 3. Populate the nationwide directory only from checked, real provider records.
 4. Add API integration tests and operational monitoring.
