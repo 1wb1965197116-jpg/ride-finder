@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS providers (
  active BOOLEAN NOT NULL DEFAULT FALSE, verified BOOLEAN NOT NULL DEFAULT FALSE,
  verification_notes TEXT, moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK(moderation_status IN ('pending','approved','rejected','suspended')),
  moderation_note TEXT, rejection_reason TEXT, verified_at TIMESTAMPTZ,
+ duplicate_review_status TEXT NOT NULL DEFAULT 'clear' CHECK(duplicate_review_status IN ('clear','needs_review','confirmed_duplicate')),
+ suspected_duplicate_of UUID REFERENCES providers(id) ON DELETE SET NULL,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'pending';
@@ -16,6 +18,8 @@ ALTER TABLE providers ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS last_reviewed_at TIMESTAMPTZ;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS next_review_at TIMESTAMPTZ;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS duplicate_review_status TEXT NOT NULL DEFAULT 'clear';
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS suspected_duplicate_of UUID REFERENCES providers(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS provider_fares (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -46,6 +50,7 @@ CREATE TABLE IF NOT EXISTS admin_audit_log (
 );
 ALTER TABLE admin_audit_log ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '{}'::jsonb;
 
+CREATE INDEX IF NOT EXISTS providers_duplicate_review_idx ON providers(duplicate_review_status,created_at);
 CREATE INDEX IF NOT EXISTS providers_area_active_idx ON providers(active,moderation_status,service_area);
 CREATE INDEX IF NOT EXISTS provider_fares_lookup_idx ON provider_fares(provider_id,moderation_status,verified,expires_at);
 CREATE INDEX IF NOT EXISTS provider_fares_price_idx ON provider_fares(amount_cents) WHERE verified=TRUE AND moderation_status='approved';
