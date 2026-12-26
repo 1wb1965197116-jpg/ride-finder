@@ -91,10 +91,195 @@ app.get('/api/providers', requireDatabase, async (req, res, next) => {
   try {
     const area = cleanText(req.query.area, 120);
     const category = cleanText(req.query.category, 40);
+    const pickup = cleanText(req.query.pickup, 120);
+    const destination = cleanText(req.query.destination, 120);
+    const passengers = Math.min(100, Math.max(1, Number.parseInt(req.query.passengers || '1', 10) || 1));
     const params = [];
     let where = 'WHERE p.active = TRUE';
-    if (area) { params.push('%' + area + '%'); where += ' AND p.service_area ILIKE $' + params.length; }
-    if (category && categories.has(category)) { params.push(category); where += ' AND p.category = $' + params.length; }
+    if (area) { params.push('%' + area + '%'); where += ' AND p.service_area ILIKE 
+    const result = await pool.query(
+      `SELECT p.id, p.name, p.category, p.phone, p.website, p.booking_url,
+              p.service_area, p.description, p.verified,
+              f.amount_cents, f.currency, f.fare_label, f.passenger_capacity,
+              f.effective_at, f.expires_at
+       FROM providers p
+       LEFT JOIN LATERAL (
+         SELECT amount_cents, currency, fare_label, passenger_capacity, effective_at, expires_at
+         FROM provider_fares
+         WHERE provider_id = p.id AND verified = TRUE AND p.verified = TRUE
+           AND currency = 'USD'
+           AND (expires_at IS NULL OR expires_at > NOW())
+           AND (passenger_capacity IS NULL OR passenger_capacity >= ${passengers})
+           AND (pickup_area IS NULL OR (${params.length + 1}::text IS NOT NULL AND pickup_area ILIKE '%' || ${params.length + 1} || '%'))
+           AND (destination_area IS NULL OR (${params.length + 2}::text IS NOT NULL AND destination_area ILIKE '%' || ${params.length + 2} || '%'))
+         ORDER BY amount_cents ASC LIMIT 1
+       ) f ON TRUE
+       ${where}
+       ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
+                f.amount_cents ASC, p.name ASC
+       LIMIT 200`,
+      [...params, pickup || null, destination || null]
+    );
+    res.json({ providers: result.rows, note: 'Only verified provider records and verified, unexpired USD fares matching the passenger and route filters are price-ranked. A missing fare means price is unknown.' });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/owner/providers', requireDatabase, requireAdmin, async (req, res, next) => {
+  try {
+    const p = normalizeProvider(req.body);
+    const result = await pool.query(
+      `INSERT INTO providers (name, category, phone, website, booking_url, service_area, description, active, verified, verification_notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.active,p.verified,p.verification_notes]
+    );
+    await pool.query('INSERT INTO admin_audit_log (action, entity_type, entity_id) VALUES ($1,$2,$3)', ['create','provider',result.rows[0].id]);
+    res.status(201).json({ provider: result.rows[0] });
+  } catch (error) { if (error.message && !error.code) return res.status(400).json({ error: error.message }); next(error); }
+});
+
+app.put('/api/owner/providers/:id', requireDatabase, requireAdmin, async (req, res, next) => {
+  try {
+    const p = normalizeProvider(req.body);
+    const result = await pool.query(
+      `UPDATE providers SET name=$1, category=$2, phone=$3, website=$4, booking_url=$5,
+       service_area=$6, description=$7, active=$8, verified=$9, verification_notes=$10, updated_at=NOW()
+       WHERE id=$11 RETURNING *`,
+      [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.active,p.verified,p.verification_notes,req.params.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Provider not found.' });
+    await pool.query('INSERT INTO admin_audit_log (action, entity_type, entity_id) VALUES ($1,$2,$3)', ['update','provider',req.params.id]);
+    res.json({ provider: result.rows[0] });
+  } catch (error) { if (error.message && !error.code) return res.status(400).json({ error: error.message }); next(error); }
+});
+
+app.post('/api/owner/providers/:id/fares', requireDatabase, requireAdmin, async (req, res, next) => {
+  try {
+    const amount = Number(req.body.amount_cents);
+    const label = cleanText(req.body.fare_label, 120);
+    const currency = cleanText(req.body.currency || 'USD', 3).toUpperCase();
+    const capacity = req.body.passenger_capacity == null ? null : Number(req.body.passenger_capacity);
+    const source = req.body.source_url ? safeUrl(req.body.source_url) : null;
+    if (!Number.isSafeInteger(amount) || amount < 0) return res.status(400).json({ error: 'Fare must be a non-negative integer amount in cents.' });
+    if (!label) return res.status(400).json({ error: 'Fare label is required (for example, published base fare).' });
+    if (!/^[A-Z]{3}$/.test(currency)) return res.status(400).json({ error: 'Currency must be a three-letter code.' });
+    if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 100)) return res.status(400).json({ error: 'Passenger capacity must be between 1 and 100.' });
+    if (req.body.source_url && !source) return res.status(400).json({ error: 'Source URL must be HTTP or HTTPS.' });
+    const provider = await pool.query('SELECT id FROM providers WHERE id=$1', [req.params.id]);
+    if (!provider.rowCount) return res.status(404).json({ error: 'Provider not found.' });
+    const result = await pool.query(
+      `INSERT INTO provider_fares (provider_id, amount_cents, currency, fare_label, passenger_capacity, pickup_area, destination_area, source_url, expires_at, verified)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [req.params.id,amount,currency,label,capacity,cleanText(req.body.pickup_area,120)||null,cleanText(req.body.destination_area,120)||null,source,req.body.expires_at || null,req.body.verified === true]
+    );
+    await pool.query('INSERT INTO admin_audit_log (action, entity_type, entity_id) VALUES ($1,$2,$3)', ['create','fare',result.rows[0].id]);
+    res.status(201).json({ fare: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
+app.get('/admin.html', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
+app.use((error, req, res, next) => {
+  console.error('Request failed:', error.message);
+  res.status(500).json({ error: 'An unexpected server error occurred.' });
+});
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  app.listen(port, '0.0.0.0', () => console.log(`Ride Finder Pro listening on ${port}`));
+}
+
+export { app, normalizeProvider, safeUrl };
+ + params.length; }
+    if (category && categories.has(category)) { params.push(category); where += ' AND p.category = 
+    const result = await pool.query(
+      `SELECT p.id, p.name, p.category, p.phone, p.website, p.booking_url,
+              p.service_area, p.description, p.verified,
+              f.amount_cents, f.currency, f.fare_label, f.passenger_capacity,
+              f.effective_at, f.expires_at
+       FROM providers p
+       LEFT JOIN LATERAL (
+         SELECT amount_cents, currency, fare_label, passenger_capacity, effective_at, expires_at
+         FROM provider_fares
+         WHERE provider_id = p.id AND verified = TRUE
+           AND (expires_at IS NULL OR expires_at > NOW())
+         ORDER BY amount_cents ASC LIMIT 1
+       ) f ON TRUE
+       ${where}
+       ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
+                f.amount_cents ASC, p.name ASC
+       LIMIT 200`,
+      params
+    );
+    res.json({ providers: result.rows, note: 'Only verified, unexpired published fares are price-ranked. A missing fare means price is unknown.' });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/owner/providers', requireDatabase, requireAdmin, async (req, res, next) => {
+  try {
+    const p = normalizeProvider(req.body);
+    const result = await pool.query(
+      `INSERT INTO providers (name, category, phone, website, booking_url, service_area, description, active, verified, verification_notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.active,p.verified,p.verification_notes]
+    );
+    await pool.query('INSERT INTO admin_audit_log (action, entity_type, entity_id) VALUES ($1,$2,$3)', ['create','provider',result.rows[0].id]);
+    res.status(201).json({ provider: result.rows[0] });
+  } catch (error) { if (error.message && !error.code) return res.status(400).json({ error: error.message }); next(error); }
+});
+
+app.put('/api/owner/providers/:id', requireDatabase, requireAdmin, async (req, res, next) => {
+  try {
+    const p = normalizeProvider(req.body);
+    const result = await pool.query(
+      `UPDATE providers SET name=$1, category=$2, phone=$3, website=$4, booking_url=$5,
+       service_area=$6, description=$7, active=$8, verified=$9, verification_notes=$10, updated_at=NOW()
+       WHERE id=$11 RETURNING *`,
+      [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.active,p.verified,p.verification_notes,req.params.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Provider not found.' });
+    await pool.query('INSERT INTO admin_audit_log (action, entity_type, entity_id) VALUES ($1,$2,$3)', ['update','provider',req.params.id]);
+    res.json({ provider: result.rows[0] });
+  } catch (error) { if (error.message && !error.code) return res.status(400).json({ error: error.message }); next(error); }
+});
+
+app.post('/api/owner/providers/:id/fares', requireDatabase, requireAdmin, async (req, res, next) => {
+  try {
+    const amount = Number(req.body.amount_cents);
+    const label = cleanText(req.body.fare_label, 120);
+    const currency = cleanText(req.body.currency || 'USD', 3).toUpperCase();
+    const capacity = req.body.passenger_capacity == null ? null : Number(req.body.passenger_capacity);
+    const source = req.body.source_url ? safeUrl(req.body.source_url) : null;
+    if (!Number.isSafeInteger(amount) || amount < 0) return res.status(400).json({ error: 'Fare must be a non-negative integer amount in cents.' });
+    if (!label) return res.status(400).json({ error: 'Fare label is required (for example, published base fare).' });
+    if (!/^[A-Z]{3}$/.test(currency)) return res.status(400).json({ error: 'Currency must be a three-letter code.' });
+    if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 100)) return res.status(400).json({ error: 'Passenger capacity must be between 1 and 100.' });
+    if (req.body.source_url && !source) return res.status(400).json({ error: 'Source URL must be HTTP or HTTPS.' });
+    const provider = await pool.query('SELECT id FROM providers WHERE id=$1', [req.params.id]);
+    if (!provider.rowCount) return res.status(404).json({ error: 'Provider not found.' });
+    const result = await pool.query(
+      `INSERT INTO provider_fares (provider_id, amount_cents, currency, fare_label, passenger_capacity, pickup_area, destination_area, source_url, expires_at, verified)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [req.params.id,amount,currency,label,capacity,cleanText(req.body.pickup_area,120)||null,cleanText(req.body.destination_area,120)||null,source,req.body.expires_at || null,req.body.verified === true]
+    );
+    await pool.query('INSERT INTO admin_audit_log (action, entity_type, entity_id) VALUES ($1,$2,$3)', ['create','fare',result.rows[0].id]);
+    res.status(201).json({ fare: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
+app.get('/admin.html', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
+app.use((error, req, res, next) => {
+  console.error('Request failed:', error.message);
+  res.status(500).json({ error: 'An unexpected server error occurred.' });
+});
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  app.listen(port, '0.0.0.0', () => console.log(`Ride Finder Pro listening on ${port}`));
+}
+
+export { app, normalizeProvider, safeUrl };
+ + params.length; }
     const result = await pool.query(
       `SELECT p.id, p.name, p.category, p.phone, p.website, p.booking_url,
               p.service_area, p.description, p.verified,
