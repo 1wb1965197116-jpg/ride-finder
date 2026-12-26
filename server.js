@@ -128,11 +128,14 @@ app.post('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const p=normalizeProvider(req.body);
   await client.query('BEGIN');
-  const r=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,description,moderation_status,active,verified,verification_notes)
-   VALUES($1,$2,$3,$4,$5,$6,$7,'pending',FALSE,FALSE,$8) RETURNING *`,
-   [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes]);
+  const existing=await client.query("SELECT id,name,category,phone,website,service_area FROM providers WHERE moderation_status<>'rejected' AND duplicate_review_status<>'confirmed_duplicate' ORDER BY created_at DESC LIMIT 1000");
+  const matches=existing.rows.map(row=>({row,match:duplicateScore(p,row)})).filter(x=>x.match.score>=5).sort((a,b)=>b.match.score-a.match.score);
+  const suspected=matches[0]||null;
+  const r=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status)
+   VALUES($1,$2,$3,$4,$5,$6,$7,'pending',FALSE,FALSE,$8,$9,$10) RETURNING *`,
+   [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,suspected?.row.id||null,suspected?'needs_review':'clear']);
   await audit(client,'create','provider',r.rows[0].id,{moderation_status:'pending'});
-  await client.query('COMMIT');res.status(201).json({provider:r.rows[0]});
+  await client.query('COMMIT');res.status(201).json({provider:r.rows[0],possible_duplicate:suspected?{provider_id:suspected.row.id,name:suspected.row.name,score:suspected.match.score,reasons:suspected.match.reasons}:null,note:suspected?'Possible duplicate flagged for owner review; hidden from public search until resolved.':'Provider saved pending moderation.'});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});if(!e.code)return res.status(400).json({error:e.message});next(e);}finally{client.release();}
 });
 app.put('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{
@@ -158,6 +161,17 @@ app.patch('/api/owner/providers/:id/moderation',requireDb,requireAdmin,async(req
    [status,status==='approved',status==='approved',note||null,req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
   await audit(pool,'moderate','provider',req.params.id,{status,note});res.json({provider:r.rows[0]});
+ }catch(e){next(e);}
+});
+app.patch('/api/owner/providers/:id/duplicate-review',requireDb,requireAdmin,async(req,res,next)=>{
+ try{
+  const decision=clean(req.body.decision,30);
+  if(!['distinct','confirm_duplicate'].includes(decision))return res.status(400).json({error:'Choose distinct or confirm_duplicate.'});
+  const status=decision==='distinct'?'clear':'confirmed_duplicate';
+  const r=await pool.query("UPDATE providers SET duplicate_review_status=$1,active=CASE WHEN $1='confirmed_duplicate' THEN FALSE ELSE active END,updated_at=NOW() WHERE id=$2 AND duplicate_review_status='needs_review' RETURNING *",[status,req.params.id]);
+  if(!r.rowCount)return res.status(404).json({error:'Provider not found or duplicate review already resolved.'});
+  await audit(pool,'duplicate_review','provider',req.params.id,{decision});
+  res.json({provider:r.rows[0]});
  }catch(e){next(e);}
 });
 app.post('/api/owner/providers/:id/fares',requireDb,requireAdmin,async(req,res,next)=>{
