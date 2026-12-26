@@ -96,38 +96,15 @@
     ownerToken = el('token').value.trim();
     if (!ownerToken) { message('authStatus', 'Enter the owner token first.'); return; }
     try {
-      const response = await fetch('/api/health');
-      const health = await response.json();
-      if (!response.ok || !health.databaseConfigured) throw new Error('Server or database is not ready yet.');
-      await api('/api/owner/providers', { method: 'POST', body: JSON.stringify({ name:'__auth_check__', category:'other', service_area:'__auth_check__' }) })
-        .then(() => { throw new Error('Unexpected authorization probe response.'); })
-        .catch((error) => {
-          if (error.message === 'Owner authorization required.') throw error;
-          if (error.message === 'Unexpected authorization probe response.') throw error;
-          if (error.message.includes('already exists')) throw error;
-          if (error.message.includes('Provider name')) throw new Error('Token accepted, but connection probe needs server support.');
-          throw error;
-        });
+      const healthResponse = await fetch('/api/health');
+      const health = await healthResponse.json();
+      if (!healthResponse.ok || !health.databaseConfigured) throw new Error('Server or database is not ready yet.');
+      await api('/api/owner/session');
+      el('providerPanel').classList.remove('hidden');
+      message('authStatus', 'Connected. Owner authorization accepted.');
     } catch (error) {
-      // Do not create a dummy record. The health check is public; owner access is confirmed on the first save.
-      if (error.message === 'Owner authorization required.') {
-        ownerToken = '';
-        message('authStatus', 'Access denied. Check the token and try again.');
-        return;
-      }
-      if (error.message === 'Server or database is not ready yet.') {
-        ownerToken = '';
-        message('authStatus', error.message);
-        return;
-      }
-      // A valid token may pass authorization and then fail input validation; no record is inserted.
-      if (error.message.includes('Provider name')) {
-        el('providerPanel').classList.remove('hidden');
-        message('authStatus', 'Connected. Owner authorization accepted.');
-        return;
-      }
       ownerToken = '';
-      message('authStatus', 'Could not confirm owner access: ' + error.message);
+      message('authStatus', error.message === 'Owner authorization required.' ? 'Access denied. Check the token and try again.' : error.message);
     }
   });
   el('providerForm').addEventListener('submit', async (event) => {
