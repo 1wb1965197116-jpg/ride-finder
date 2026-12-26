@@ -94,11 +94,6 @@ app.get('/api/providers', requireDatabase, async (req, res, next) => {
     const pickup = cleanText(req.query.pickup, 120);
     const destination = cleanText(req.query.destination, 120);
     const passengers = Math.min(100, Math.max(1, Number.parseInt(req.query.passengers || '1', 10) || 1));
-    const params = [];
-    const pickupParam = params.length + 1;
-    const destinationParam = params.length + 2;
-    let where = 'WHERE p.active = TRUE';
-    if (area) { params.push('%' + area + '%'); where += ' AND p.service_area ILIKE 
     const result = await pool.query(
       `SELECT p.id, p.name, p.category, p.phone, p.website, p.booking_url,
               p.service_area, p.description, p.verified,
@@ -111,18 +106,20 @@ app.get('/api/providers', requireDatabase, async (req, res, next) => {
          WHERE provider_id = p.id AND verified = TRUE AND p.verified = TRUE
            AND currency = 'USD'
            AND (expires_at IS NULL OR expires_at > NOW())
-           AND (passenger_capacity IS NULL OR passenger_capacity >= ${passengers})
-           AND (pickup_area IS NULL OR (${pickupParam}::text IS NOT NULL AND pickup_area ILIKE '%' || ${pickupParam} || '%'))
-           AND (destination_area IS NULL OR (${destinationParam}::text IS NOT NULL AND destination_area ILIKE '%' || ${destinationParam} || '%'))
+           AND (passenger_capacity IS NULL OR passenger_capacity >= $5)
+           AND (pickup_area IS NULL OR ($3::text IS NOT NULL AND pickup_area ILIKE '%' || $3 || '%'))
+           AND (destination_area IS NULL OR ($4::text IS NOT NULL AND destination_area ILIKE '%' || $4 || '%'))
          ORDER BY amount_cents ASC LIMIT 1
        ) f ON TRUE
-       ${where}
+       WHERE p.active = TRUE
+         AND ($1::text IS NULL OR p.service_area ILIKE $1)
+         AND ($2::text IS NULL OR p.category = $2)
        ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
                 f.amount_cents ASC, p.name ASC
        LIMIT 200`,
-      [...params, pickup || null, destination || null]
+      [area ? '%' + area + '%' : null, categories.has(category) ? category : null, pickup || null, destination || null, passengers]
     );
-    res.json({ providers: result.rows, note: 'Only verified provider records and verified, unexpired USD fares matching the passenger and route filters are price-ranked. A missing fare means price is unknown.' });
+    res.json({ providers: result.rows, note: 'Only verified provider records and verified, unexpired USD fares matching passenger capacity and any supplied route filters are price-ranked. A missing fare means price is unknown.' });
   } catch (error) { next(error); }
 });
 
