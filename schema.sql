@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS providers (
  phone TEXT, website TEXT, booking_url TEXT, service_area TEXT NOT NULL, description TEXT,
  active BOOLEAN NOT NULL DEFAULT FALSE, verified BOOLEAN NOT NULL DEFAULT FALSE,
  verification_notes TEXT, moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK(moderation_status IN ('pending','approved','rejected','suspended')),
- moderation_note TEXT, rejection_reason TEXT, verified_at TIMESTAMPTZ,
+ moderation_note TEXT, rejection_reason TEXT, verified_at TIMESTAMPTZ, directory_source_url TEXT,
  duplicate_review_status TEXT NOT NULL DEFAULT 'clear' CHECK(duplicate_review_status IN ('clear','needs_review','confirmed_duplicate')),
  suspected_duplicate_of UUID REFERENCES providers(id) ON DELETE SET NULL,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -20,6 +20,7 @@ ALTER TABLE providers ADD COLUMN IF NOT EXISTS last_reviewed_at TIMESTAMPTZ;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS next_review_at TIMESTAMPTZ;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS duplicate_review_status TEXT NOT NULL DEFAULT 'clear';
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS suspected_duplicate_of UUID REFERENCES providers(id) ON DELETE SET NULL;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS directory_source_url TEXT;
 
 CREATE TABLE IF NOT EXISTS provider_fares (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
