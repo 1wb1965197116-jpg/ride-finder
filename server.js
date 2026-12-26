@@ -182,12 +182,16 @@ app.post('/api/owner/providers/:id/fares', requireDatabase, requireAdmin, async 
     if (!/^[A-Z]{3}$/.test(currency)) return res.status(400).json({ error: 'Currency must be a three-letter code.' });
     if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 100)) return res.status(400).json({ error: 'Passenger capacity must be between 1 and 100.' });
     if (req.body.source_url && !source) return res.status(400).json({ error: 'Source URL must be HTTP or HTTPS.' });
+    if (req.body.verified === true && !source) return res.status(400).json({ error: 'A source URL is required before a fare can be marked verified.' });
+    const expiresAt = req.body.expires_at ? new Date(req.body.expires_at) : null;
+    if (expiresAt && Number.isNaN(expiresAt.getTime())) return res.status(400).json({ error: 'Expiry must be a valid date and time.' });
+    if (expiresAt && expiresAt <= new Date()) return res.status(400).json({ error: 'Expiry must be in the future.' });
     const provider = await pool.query('SELECT id FROM providers WHERE id=$1', [req.params.id]);
     if (!provider.rowCount) return res.status(404).json({ error: 'Provider not found.' });
     const result = await pool.query(
       `INSERT INTO provider_fares (provider_id, amount_cents, currency, fare_label, passenger_capacity, pickup_area, destination_area, source_url, expires_at, verified)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [req.params.id,amount,currency,label,capacity,cleanText(req.body.pickup_area,120)||null,cleanText(req.body.destination_area,120)||null,source,req.body.expires_at || null,req.body.verified === true]
+      [req.params.id,amount,currency,label,capacity,cleanText(req.body.pickup_area,120)||null,cleanText(req.body.destination_area,120)||null,source,expiresAt,req.body.verified === true]
     );
     await pool.query('INSERT INTO admin_audit_log (action, entity_type, entity_id) VALUES ($1,$2,$3)', ['create','fare',result.rows[0].id]);
     res.status(201).json({ fare: result.rows[0] });
