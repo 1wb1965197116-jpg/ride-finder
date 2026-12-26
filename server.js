@@ -79,6 +79,8 @@ function normalizeProvider(input = {}) {
   };
 }
 
+app.get('/api/owner/session', requireDatabase, requireAdmin, (req, res) => res.json({ authorized: true }));
+
 app.get('/api/health', (req, res) => res.json({
   status: 'ok',
   databaseConfigured: Boolean(pool),
