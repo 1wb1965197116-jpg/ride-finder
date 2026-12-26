@@ -103,13 +103,15 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
 // Owner inventory includes moderation state and latest published fare.
 app.get('/api/owner/review-queue',requireDb,requireAdmin,async(req,res,next)=>{
  try{
-  const [providers,fares,expiring]=await Promise.all([
+  const [providers,fares,expiring,duplicates,quality]=await Promise.all([
    pool.query("SELECT id,name,category,service_area,moderation_status,moderation_note,created_at FROM providers WHERE moderation_status='pending' ORDER BY created_at ASC LIMIT 250"),
    pool.query("SELECT f.*,p.name AS provider_name FROM provider_fares f JOIN providers p ON p.id=f.provider_id WHERE f.moderation_status='pending' ORDER BY f.created_at ASC LIMIT 250"),
-   pool.query("SELECT f.id,f.provider_id,p.name AS provider_name,f.amount_cents,f.currency,f.fare_label,f.vehicle_class,f.expires_at,CASE WHEN f.expires_at<=NOW() THEN 'expired' ELSE 'expires_soon' END AS expiry_state FROM provider_fares f JOIN providers p ON p.id=f.provider_id WHERE f.moderation_status='approved' AND f.verified=TRUE AND f.expires_at IS NOT NULL AND f.expires_at<=NOW()+INTERVAL '30 days' ORDER BY f.expires_at ASC LIMIT 250")
+   pool.query("SELECT f.id,f.provider_id,p.name AS provider_name,f.amount_cents,f.currency,f.fare_label,f.vehicle_class,f.expires_at,CASE WHEN f.expires_at IS NULL THEN 'missing_expiry' WHEN f.expires_at<=NOW() THEN 'expired' ELSE 'expires_soon' END AS expiry_state FROM provider_fares f JOIN providers p ON p.id=f.provider_id WHERE f.moderation_status='approved' AND f.verified=TRUE AND (f.expires_at IS NULL OR f.expires_at<=NOW()+INTERVAL '30 days') ORDER BY f.expires_at ASC NULLS FIRST LIMIT 250"),
+   pool.query("SELECT p.id,p.name,p.category,p.service_area,p.suspected_duplicate_of,q.name AS matched_name FROM providers p LEFT JOIN providers q ON q.id=p.suspected_duplicate_of WHERE p.duplicate_review_status='needs_review' ORDER BY p.created_at ASC LIMIT 250"),
+   pool.query("SELECT f.id,f.provider_id,p.name AS provider_name,f.fare_label,f.source_url,f.expires_at,f.effective_at,CASE WHEN f.source_url IS NULL THEN 'missing_source' WHEN f.expires_at IS NULL THEN 'missing_expiry' WHEN f.expires_at<=NOW() THEN 'expired' WHEN f.effective_at<NOW()-INTERVAL '30 days' THEN 'stale' WHEN f.expires_at>NOW()+INTERVAL '30 days' THEN 'expiry_too_far' END AS issue FROM provider_fares f JOIN providers p ON p.id=f.provider_id WHERE f.moderation_status='approved' AND f.verified=TRUE AND (f.source_url IS NULL OR f.expires_at IS NULL OR f.expires_at<=NOW() OR f.effective_at<NOW()-INTERVAL '30 days' OR f.expires_at>NOW()+INTERVAL '30 days') ORDER BY f.created_at ASC LIMIT 250")
   ]);
   const reviewDue=await pool.query("SELECT id,name,service_area,last_reviewed_at,next_review_at FROM providers WHERE moderation_status='approved' AND active=TRUE AND next_review_at IS NOT NULL AND next_review_at<=NOW()+INTERVAL '14 days' ORDER BY next_review_at ASC LIMIT 250");
-  res.json({pending_providers:providers.rows,pending_fares:fares.rows,expiring_fares:expiring.rows,provider_reviews_due:reviewDue.rows,warning_windows:{fare_expiry_days:30,provider_review_days:14}});
+  res.json({pending_providers:providers.rows,pending_fares:fares.rows,expiring_fares:expiring.rows,provider_reviews_due:reviewDue.rows,possible_duplicates:duplicates.rows,fare_quality_issues:quality.rows,warning_windows:{fare_freshness_days:30,fare_expiry_days:30,provider_review_days:14}});
  }catch(e){next(e);}
 });
 app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
@@ -189,9 +191,10 @@ app.post('/api/owner/providers/:id/fares',requireDb,requireAdmin,async(req,res,n
   if(luggage!==null&&(!Number.isInteger(luggage)||luggage<0||luggage>100))return res.status(400).json({error:'Luggage capacity must be between 0 and 100.'});
   if(vehicle&&!vehicleClasses.has(vehicle))return res.status(400).json({error:'Choose a supported vehicle class.'});
   if(req.body.source_url&&!source)return res.status(400).json({error:'Source URL must be HTTP or HTTPS.'});
-  if(req.body.verified===true&&!source)return res.status(400).json({error:'A source URL is required before verification.'});
+  if(!source)return res.status(400).json({error:'A source URL is required for every fare record.'});
   const expiry=req.body.expires_at?new Date(req.body.expires_at):null;
-  if(expiry&&(!Number.isFinite(expiry.getTime())||expiry<=new Date()))return res.status(400).json({error:'Expiry must be a valid future date/time.'});
+  if(!expiry||!Number.isFinite(expiry.getTime())||expiry<=new Date())return res.status(400).json({error:'A valid future expiry date/time is required for every fare.'});
+  if(expiry>new Date(Date.now()+30*86400000))return res.status(400).json({error:'Fare expiry cannot be more than 30 days away. Refresh the source regularly.'});
   const r=await pool.query(`INSERT INTO provider_fares(provider_id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,pickup_area,destination_area,source_url,expires_at,verified,moderation_status)
    SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending' FROM providers WHERE id=$1 RETURNING *`,
    [req.params.id,amount,currency,label,capacity,minPassengers,vehicle,luggage,clean(req.body.pickup_area,120)||null,clean(req.body.destination_area,120)||null,source,expiry,req.body.verified===true]);
