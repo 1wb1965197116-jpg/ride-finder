@@ -191,6 +191,9 @@
             const p=document.createElement('p');p.textContent='This fare will stop ranking publicly at expiry. Contact the provider and submit a new dated fare if it is still valid.';card.append(p);
           } else {
             const p=document.createElement('p');p.textContent='Reconfirm the provider still operates in this area and its contact/booking details remain correct.';card.append(p);
+            const reviewed=document.createElement('button');reviewed.type='button';reviewed.textContent='Re-verify provider and reset 90-day review';
+            reviewed.addEventListener('click',async()=>{try{await api('/api/owner/providers/'+encodeURIComponent(record.id)+'/moderation',{method:'PATCH',body:JSON.stringify({status:'approved',verified:true,note:'Scheduled re-verification completed by owner.'})});el('loadReviewQueue').click();el('loadProviders').click();}catch(e){const msg=document.createElement('p');msg.textContent=e.message;card.append(msg);}});
+            card.append(reviewed);
           }
           box.append(card);
         });
