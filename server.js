@@ -143,9 +143,13 @@ app.patch('/api/owner/providers/:id/moderation',requireDb,requireAdmin,async(req
  try{
   const status=clean(req.body.status,20), note=clean(req.body.note,1000);
   if(!moderationStates.has(status))return res.status(400).json({error:'Status must be pending, approved, rejected, or suspended.'});
+  if(status==='rejected'&&!note)return res.status(400).json({error:'A clear rejection reason is required.'});
   if(status==='approved'&&req.body.verified!==true)return res.status(400).json({error:'Explicitly confirm provider verification before approval.'});
   const r=await pool.query(`UPDATE providers SET moderation_status=$1,active=$2,verified=$3,moderation_note=$4,
-   verified_at=CASE WHEN $3 THEN NOW() ELSE NULL END,updated_at=NOW() WHERE id=$5 RETURNING *`,
+   rejection_reason=CASE WHEN $1='rejected' THEN $4 ELSE NULL END,
+   verified_at=CASE WHEN $3 THEN NOW() ELSE NULL END,
+   last_reviewed_at=NOW(),next_review_at=CASE WHEN $1='approved' THEN NOW()+INTERVAL '90 days' ELSE NULL END,
+   updated_at=NOW() WHERE id=$5 RETURNING *`,
    [status,status==='approved',status==='approved',note||null,req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
   await audit(pool,'moderate','provider',req.params.id,{status,note});res.json({provider:r.rows[0]});
@@ -184,8 +188,10 @@ app.patch('/api/owner/fares/:id/moderation',requireDb,requireAdmin,async(req,res
  try{
   const status=clean(req.body.status,20),note=clean(req.body.note,1000);
   if(!['pending','approved','rejected','suspended'].includes(status))return res.status(400).json({error:'Invalid fare moderation status.'});
+  if(status==='rejected'&&!note)return res.status(400).json({error:'A clear rejection reason is required.'});
   if(status==='approved'&&req.body.verified!==true)return res.status(400).json({error:'Confirm fare source verification before approval.'});
   const r=await pool.query(`UPDATE provider_fares SET moderation_status=$1,verified=$2,moderation_note=$3,
+   rejection_reason=CASE WHEN $1='rejected' THEN $3 ELSE NULL END,
    verified_at=CASE WHEN $2 THEN NOW() ELSE NULL END WHERE id=$4 RETURNING *`,[status,status==='approved',note||null,req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'Fare not found.'});
   await audit(pool,'moderate','fare',req.params.id,{status,note});res.json({fare:r.rows[0]});
