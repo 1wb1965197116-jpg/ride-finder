@@ -45,11 +45,11 @@ const requireDb = (req,res,next) => pool ? next() : res.status(503).json({error:
 function normalizeProvider(x={}) {
   const p={name:clean(x.name,160),category:clean(x.category,40),service_area:clean(x.service_area,240),
     phone:clean(x.phone,40)||null,website:x.website?safeUrl(x.website):null,booking_url:x.booking_url?safeUrl(x.booking_url):null,
-    description:clean(x.description,1000)||null,verification_notes:clean(x.verification_notes,1000)||null};
+    description:clean(x.description,1000)||null,verification_notes:clean(x.verification_notes,1000)||null,directory_source_url:x.directory_source_url?safeUrl(x.directory_source_url):null};
   if(p.name.length<2) throw Error('Provider name must be at least 2 characters.');
   if(!categories.has(p.category)) throw Error('Choose a supported provider category.');
   if(!p.service_area) throw Error('Service area is required.');
-  if(x.website&&!p.website || x.booking_url&&!p.booking_url) throw Error('Website and booking links must use HTTP or HTTPS.');
+  if(x.website&&!p.website || x.booking_url&&!p.booking_url || x.directory_source_url&&!p.directory_source_url) throw Error('Website, booking, and source links must use HTTP or HTTPS.');
   if(p.phone&&!/^[+()0-9. -]{7,40}$/.test(p.phone)) throw Error('Enter a valid phone number.');
   return p;
 }
@@ -140,6 +140,29 @@ app.post('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
   await client.query('COMMIT');res.status(201).json({provider:r.rows[0],possible_duplicate:suspected?{provider_id:suspected.row.id,name:suspected.row.name,score:suspected.match.score,reasons:suspected.match.reasons}:null,note:suspected?'Possible duplicate flagged for owner review; hidden from public search until resolved.':'Provider saved pending moderation.'});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});if(!e.code)return res.status(400).json({error:e.message});next(e);}finally{client.release();}
 });
+app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next)=>{
+ const client=await pool.connect();
+ try{
+  const records=req.body.providers;
+  if(!Array.isArray(records)||records.length<1||records.length>100)return res.status(400).json({error:'Submit between 1 and 100 provider records per import.'});
+  await client.query('BEGIN');
+  const existing=await client.query("SELECT id,name,category,phone,website,service_area FROM providers WHERE moderation_status<>'rejected' AND duplicate_review_status<>'confirmed_duplicate' ORDER BY created_at DESC LIMIT 5000");
+  const known=[...existing.rows], imported=[];
+  for(let i=0;i<records.length;i++){
+   const p=normalizeProvider(records[i]);
+   if(!p.directory_source_url)throw Error('Every imported provider needs a directory_source_url. Row '+(i+1)+'.');
+   const match=known.map(row=>({row,match:duplicateScore(p,row)})).filter(x=>x.match.score>=5).sort((a,b)=>b.match.score-a.match.score)[0]||null;
+   const ins=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status,directory_source_url)
+    VALUES($1,$2,$3,$4,$5,$6,$7,'pending',FALSE,FALSE,$8,$9,$10,$11) RETURNING id,name,category,service_area,moderation_status,duplicate_review_status`,
+    [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,match?.row.id||null,match?'needs_review':'clear',p.directory_source_url]);
+   const record=ins.rows[0]; imported.push({...record,possible_duplicate:match?{provider_id:match.row.id,name:match.row.name,score:match.match.score,reasons:match.match.reasons}:null});
+   known.push({id:record.id,name:p.name,category:p.category,phone:p.phone,website:p.website,service_area:p.service_area});
+   await audit(client,'bulk_import','provider',record.id,{moderation_status:'pending',batch_row:i+1,possible_duplicate:Boolean(match)});
+  }
+  await client.query('COMMIT');
+  res.status(201).json({imported:imported.length,pending:imported.length,flagged_duplicates:imported.filter(x=>x.possible_duplicate).length,providers:imported,note:'All imported providers remain pending and hidden from public search until individually reviewed and approved.'});
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});if(!e.code)return res.status(400).json({error:e.message});next(e);}finally{client.release();}
+});
 app.put('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const p=normalizeProvider(req.body);
@@ -154,7 +177,7 @@ app.patch('/api/owner/providers/:id/moderation',requireDb,requireAdmin,async(req
   const status=clean(req.body.status,20), note=clean(req.body.note,1000);
   if(!moderationStates.has(status))return res.status(400).json({error:'Status must be pending, approved, rejected, or suspended.'});
   if(status==='rejected'&&!note)return res.status(400).json({error:'A clear rejection reason is required.'});
-  if(status==='approved'&&req.body.verified!==true)return res.status(400).json({error:'Explicitly confirm provider verification before approval.'});
+  if(status==='approved'&&req.body.verified!==true)return res.status(400).json({error:'Explicitly confirm provider verification before approval.'});\n  if(status==='approved'){const source=await pool.query('SELECT directory_source_url FROM providers WHERE id=$1',[req.params.id]);if(!source.rowCount)return res.status(404).json({error:'Provider not found.'});if(!source.rows[0].directory_source_url)return res.status(400).json({error:'Add a reliable directory source URL before approving this provider.'});}
   const r=await pool.query(`UPDATE providers SET moderation_status=$1,active=$2,verified=$3,moderation_note=$4,
    rejection_reason=CASE WHEN $1='rejected' THEN $4 ELSE NULL END,
    verified_at=CASE WHEN $3 THEN NOW() ELSE NULL END,
