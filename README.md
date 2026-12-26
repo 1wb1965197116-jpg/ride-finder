@@ -25,10 +25,27 @@ A Render Static Site can use this repository, branch `main`, build command `echo
 - Local provider searches open Google Search in a new tab.
 - Uber and Lyft links open provider websites/apps; their own terms and privacy policies apply.
 
-## Next development phase
-1. Secure backend and owner authentication.
-2. Shared nationwide provider directory with moderation and verification dates.
-3. Verified published fare records with source, date, currency, route scope, and passenger/vehicle conditions.
-4. Cheapest-first comparison only among genuinely comparable, current verified prices; unknown-price options remain clearly marked.
-5. Tests, monitoring, abuse protection, and an owner-approved deployment.
+## Backend foundation added
+- Node.js 22 / Express API with health endpoint and public provider search.
+- PostgreSQL schema for shared providers, verified published fares, and owner audit events.
+- Owner-only provider create/update and fare publishing endpoints protected by the `OWNER_ADMIN_TOKEN` bearer token.
+- Provider input validation, HTTP(S)-only URLs, request-size limits, security headers, and API rate limiting.
+- Public results sort verified, unexpired published fares cheapest-first. Unknown prices remain unranked after known fares; this is not a live Uber/Lyft quote engine.
+- Automated validation tests are included.
+
+## Backend setup (when ready)
+1. Create a PostgreSQL database.
+2. Apply `schema.sql` to that database.
+3. Set `DATABASE_URL`, `OWNER_ADMIN_TOKEN`, and optionally `DATABASE_SSL=true` in the hosting environment. Generate a long random owner token; never put it in GitHub or the browser.
+4. Install dependencies with `npm install`, then run `npm test` and `npm start`.
+5. Check `/api/health`. The API will report that the database is not configured until `DATABASE_URL` is supplied.
+
+The backend is committed but not deployed and no database has been created. The static front end has not yet been wired to these API endpoints. The owner token must be kept private. Do not mark a provider or fare verified until its details and source have actually been checked.
+
+## Remaining work
+1. Owner-friendly admin screen and connect the front end to the shared API.
+2. Add moderation, verification dates/expiry controls, pagination, and richer comparable-fare rules.
+3. Populate the nationwide directory only from checked, real provider records.
+4. Add API integration tests and operational monitoring.
+5. Deploy only after the owner approves the hosting plan and database cost.
 6. Optional RoadGuardian link later, by a simple link only after explicit approval.
