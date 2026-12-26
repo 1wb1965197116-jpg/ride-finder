@@ -96,6 +96,17 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
 });
 
 // Owner inventory includes moderation state and latest published fare.
+app.get('/api/owner/review-queue',requireDb,requireAdmin,async(req,res,next)=>{
+ try{
+  const [providers,fares,expiring]=await Promise.all([
+   pool.query("SELECT id,name,category,service_area,moderation_status,moderation_note,created_at FROM providers WHERE moderation_status='pending' ORDER BY created_at ASC LIMIT 250"),
+   pool.query("SELECT f.*,p.name AS provider_name FROM provider_fares f JOIN providers p ON p.id=f.provider_id WHERE f.moderation_status='pending' ORDER BY f.created_at ASC LIMIT 250"),
+   pool.query("SELECT f.id,f.provider_id,p.name AS provider_name,f.amount_cents,f.currency,f.fare_label,f.vehicle_class,f.expires_at,CASE WHEN f.expires_at<=NOW() THEN 'expired' ELSE 'expires_soon' END AS expiry_state FROM provider_fares f JOIN providers p ON p.id=f.provider_id WHERE f.moderation_status='approved' AND f.verified=TRUE AND f.expires_at IS NOT NULL AND f.expires_at<=NOW()+INTERVAL '30 days' ORDER BY f.expires_at ASC LIMIT 250")
+  ]);
+  const reviewDue=await pool.query("SELECT id,name,service_area,last_reviewed_at,next_review_at FROM providers WHERE moderation_status='approved' AND active=TRUE AND next_review_at IS NOT NULL AND next_review_at<=NOW()+INTERVAL '14 days' ORDER BY next_review_at ASC LIMIT 250");
+  res.json({pending_providers:providers.rows,pending_fares:fares.rows,expiring_fares:expiring.rows,provider_reviews_due:reviewDue.rows,warning_windows:{fare_expiry_days:30,provider_review_days:14}});
+ }catch(e){next(e);}
+});
 app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
  try {
   const r=await pool.query(`SELECT p.*, f.id AS latest_fare_id,f.amount_cents AS latest_fare_amount_cents,
