@@ -77,12 +77,12 @@
         <div><label for="vehicleClass">Vehicle size / class</label><select id="vehicleClass"><option value="">Any / not specified</option><option value="sedan">Sedan</option><option value="premium">Premium</option><option value="suv">SUV</option><option value="xl">XL</option><option value="van">Van</option><option value="minibus">Minibus</option><option value="wheelchair_accessible">Wheelchair accessible</option><option value="other">Other</option></select></div>
         <div><label for="luggageCapacity">Large-bag capacity</label><input id="luggageCapacity" type="number" min="0" max="100"></div>
       </div>
-      <label for="expires">Expiry date/time</label><input id="expires" type="datetime-local">
+      <label for="expires">Expiry date/time *</label><input id="expires" type="datetime-local" required>
       <div class="grid">
         <div><label for="pickup">Pickup area</label><input id="pickup" maxlength="120"></div>
         <div><label for="destination">Destination area</label><input id="destination" maxlength="120"></div>
       </div>
-      <label for="source">Source URL</label><input id="source" type="url" placeholder="https://">
+      <label for="source">Source URL *</label><input id="source" type="url" required placeholder="https://">
       <p class="muted">Every new fare enters pending moderation. Use fare history to approve it only after checking the source and conditions.</p>
       <button type="submit">Publish fare</button>
     </form>
@@ -178,9 +178,18 @@
         items.forEach(record=>{
           const card=document.createElement('div');card.className='status';
           const title=document.createElement('strong');
-          title.textContent=kind==='provider'?record.name+' · '+record.service_area:kind==='fare'?record.provider_name+' · '+record.fare_label+' · '+(Number(record.amount_cents)/100).toFixed(2)+' '+record.currency:kind==='expiry'?record.provider_name+' · '+record.fare_label+' · '+record.expiry_state+' · '+new Date(record.expires_at).toLocaleString():record.name+' · '+record.service_area+' · review due '+(record.next_review_at?new Date(record.next_review_at).toLocaleDateString():'');
+          title.textContent=kind==='provider'?record.name+' · '+record.service_area:kind==='fare'?record.provider_name+' · '+record.fare_label+' · '+(Number(record.amount_cents)/100).toFixed(2)+' '+record.currency:kind==='expiry'?record.provider_name+' · '+record.fare_label+' · '+record.expiry_state+' · '+(record.expires_at?new Date(record.expires_at).toLocaleString():'no expiry'):kind==='duplicate'?record.name+' may duplicate '+(record.matched_name||'provider '+record.suspected_duplicate_of):kind==='quality'?record.provider_name+' · '+record.fare_label+' · '+record.issue:record.name+' · '+record.service_area+' · review due '+(record.next_review_at?new Date(record.next_review_at).toLocaleDateString():'');
           card.append(title);
-          if(kind==='provider'||kind==='fare'){
+          if(kind==='duplicate'){
+            const note=document.createElement('p');note.textContent='Compare business identity and contact details. Nothing is merged or deleted automatically.';card.append(note);
+            const distinct=document.createElement('button');distinct.type='button';distinct.textContent='Mark as a different provider';
+            distinct.addEventListener('click',async()=>{try{await api('/api/owner/providers/'+encodeURIComponent(record.id)+'/duplicate-review',{method:'PATCH',body:JSON.stringify({decision:'distinct'})});el('loadReviewQueue').click();el('loadProviders').click();}catch(e){const p=document.createElement('p');p.textContent=e.message;card.append(p);}});
+            const duplicate=document.createElement('button');duplicate.type='button';duplicate.className='secondary';duplicate.textContent='Confirm duplicate — exclude from search';
+            duplicate.addEventListener('click',async()=>{if(!confirm('Confirm duplicate? The record will be excluded from public search; nothing will be deleted.'))return;try{await api('/api/owner/providers/'+encodeURIComponent(record.id)+'/duplicate-review',{method:'PATCH',body:JSON.stringify({decision:'confirm_duplicate'})});el('loadReviewQueue').click();el('loadProviders').click();}catch(e){const p=document.createElement('p');p.textContent=e.message;card.append(p);}});
+            card.append(distinct,duplicate);
+          } else if(kind==='quality'){
+            const p=document.createElement('p');p.textContent='This fare is excluded from public price ranking until it has a fresh source and expiry. Add a new dated fare record; historical data is retained.';card.append(p);
+          } else if(kind==='provider'||kind==='fare'){
             const reason=document.createElement('textarea');reason.placeholder='Required reason if rejecting; optional review note';reason.maxLength=1000;card.append(reason);
             const approve=document.createElement('button');approve.type='button';approve.textContent=kind==='provider'?'Approve and verify provider':'Approve and verify fare';
             approve.addEventListener('click',async()=>{try{const url=kind==='provider'?'/api/owner/providers/'+encodeURIComponent(record.id)+'/moderation':'/api/owner/fares/'+encodeURIComponent(record.id)+'/moderation';await api(url,{method:'PATCH',body:JSON.stringify({status:'approved',verified:true,note:reason.value.trim()||'Owner reviewed record and source.'})});el('loadReviewQueue').click();el('loadProviders').click();}catch(e){const p=document.createElement('p');p.textContent=e.message;card.append(p);}});
@@ -201,7 +210,7 @@
       section('Pending providers',data.pending_providers,'provider');
       section('Pending fares',data.pending_fares,'fare');
       section('Fare expiry warnings (30 days)',data.expiring_fares,'expiry');
-      section('Provider re-verification due (14 days)',data.provider_reviews_due,'review');
+      section('Provider re-verification due (14 days)',data.provider_reviews_due,'review');\n      section('Possible duplicate providers',data.possible_duplicates||[],'duplicate');\n      section('Fare data-quality warnings',data.fare_quality_issues||[],'quality');
     }catch(e){const p=document.createElement('p');p.textContent=e.message;box.append(p);}
   });
   el('newProvider').addEventListener('click', () => {
