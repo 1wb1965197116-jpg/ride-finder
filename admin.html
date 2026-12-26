@@ -57,6 +57,12 @@
     <div id="providerStatus" class="status" role="status" aria-live="polite">No provider submitted.</div>
   </section>
 
+  <section id="reviewPanel" class="panel hidden">
+    <h2>Moderation and verification queue</h2>
+    <p class="muted">Review pending providers and fares, record rejection reasons, and check expiring fares or providers due for re-verification.</p>
+    <button id="loadReviewQueue" class="secondary" type="button">Refresh review queue</button>
+    <div id="reviewQueue" class="status" aria-live="polite">Connect first to view the queue.</div>
+  </section>
   <section id="farePanel" class="panel hidden">
     <h2>Publish a fare for the provider just added</h2>
     <p class="muted">Enter a real published price with its conditions. A fare is not price-ranked publicly unless you mark it verified. Set an expiry when the price may change.</p>
@@ -108,7 +114,9 @@
       if (!healthResponse.ok || !health.databaseConfigured) throw new Error('Server or database is not ready yet.');
       await api('/api/owner/session');
       el('providerPanel').classList.remove('hidden');
+      el('reviewPanel').classList.remove('hidden');
       message('authStatus', 'Connected. Owner authorization accepted.');
+      el('loadReviewQueue').click();
     } catch (error) {
       ownerToken = '';
       message('authStatus', error.message === 'Owner authorization required.' ? 'Access denied. Check the token and try again.' : error.message);
@@ -159,6 +167,39 @@
         box.append(item);
       });
     } catch (error) { message('providerInventory', error.message); }
+  });
+  el('loadReviewQueue').addEventListener('click', async () => {
+    const box=el('reviewQueue'); box.replaceChildren();
+    try {
+      const data=await api('/api/owner/review-queue');
+      const section=(heading,items,kind)=>{
+        const h=document.createElement('h3');h.textContent=heading+' ('+items.length+')';box.append(h);
+        if(!items.length){const p=document.createElement('p');p.textContent='Nothing currently needs attention.';box.append(p);return;}
+        items.forEach(record=>{
+          const card=document.createElement('div');card.className='status';
+          const title=document.createElement('strong');
+          title.textContent=kind==='provider'?record.name+' · '+record.service_area:kind==='fare'?record.provider_name+' · '+record.fare_label+' · '+(Number(record.amount_cents)/100).toFixed(2)+' '+record.currency:kind==='expiry'?record.provider_name+' · '+record.fare_label+' · '+record.expiry_state+' · '+new Date(record.expires_at).toLocaleString():record.name+' · '+record.service_area+' · review due '+(record.next_review_at?new Date(record.next_review_at).toLocaleDateString():'');
+          card.append(title);
+          if(kind==='provider'||kind==='fare'){
+            const reason=document.createElement('textarea');reason.placeholder='Required reason if rejecting; optional review note';reason.maxLength=1000;card.append(reason);
+            const approve=document.createElement('button');approve.type='button';approve.textContent=kind==='provider'?'Approve and verify provider':'Approve and verify fare';
+            approve.addEventListener('click',async()=>{try{const url=kind==='provider'?'/api/owner/providers/'+encodeURIComponent(record.id)+'/moderation':'/api/owner/fares/'+encodeURIComponent(record.id)+'/moderation';await api(url,{method:'PATCH',body:JSON.stringify({status:'approved',verified:true,note:reason.value.trim()||'Owner reviewed record and source.'})});el('loadReviewQueue').click();el('loadProviders').click();}catch(e){const p=document.createElement('p');p.textContent=e.message;card.append(p);}});
+            const reject=document.createElement('button');reject.type='button';reject.className='secondary';reject.textContent='Reject with reason';
+            reject.addEventListener('click',async()=>{if(!reason.value.trim()){reason.setCustomValidity('Enter a clear rejection reason.');reason.reportValidity();return;}try{const url=kind==='provider'?'/api/owner/providers/'+encodeURIComponent(record.id)+'/moderation':'/api/owner/fares/'+encodeURIComponent(record.id)+'/moderation';await api(url,{method:'PATCH',body:JSON.stringify({status:'rejected',note:reason.value.trim()})});el('loadReviewQueue').click();el('loadProviders').click();}catch(e){const p=document.createElement('p');p.textContent=e.message;card.append(p);}});
+            card.append(approve,reject);
+          } else if(kind==='expiry'){
+            const p=document.createElement('p');p.textContent='This fare will stop ranking publicly at expiry. Contact the provider and submit a new dated fare if it is still valid.';card.append(p);
+          } else {
+            const p=document.createElement('p');p.textContent='Reconfirm the provider still operates in this area and its contact/booking details remain correct.';card.append(p);
+          }
+          box.append(card);
+        });
+      };
+      section('Pending providers',data.pending_providers,'provider');
+      section('Pending fares',data.pending_fares,'fare');
+      section('Fare expiry warnings (30 days)',data.expiring_fares,'expiry');
+      section('Provider re-verification due (14 days)',data.provider_reviews_due,'review');
+    }catch(e){const p=document.createElement('p');p.textContent=e.message;box.append(p);}
   });
   el('newProvider').addEventListener('click', () => {
     currentProviderId = '';
