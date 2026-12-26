@@ -174,7 +174,7 @@ app.use((error, req, res, next) => {
   res.status(500).json({ error: 'An unexpected server error occurred.' });
 });
 
-if (process.env.NODE_ENV !== 'test') {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   app.listen(port, '0.0.0.0', () => console.log(`Ride Finder Pro listening on ${port}`));
 }
 
