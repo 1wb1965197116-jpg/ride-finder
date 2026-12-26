@@ -17,7 +17,7 @@ This is a first static release, not yet the full nationwide verified provider ne
 Open `index.html` through a local HTTP server or HTTPS host. Browser geolocation requires a secure context (HTTPS or localhost).
 
 ## Deploy later
-A Render Static Site can use this repository, branch `main`, build command `echo "No build step required"`, and publish directory `.`. Deployment is intentionally deferred until the owner chooses a Render plan/workspace solution. Do not replace or delete existing Render services to make room.
+Render deployment is intentionally deferred. The current `render.yaml` describes a Node.js web service that serves the frontend and API together; it requires an owner-supplied `OWNER_ADMIN_TOKEN` and `DATABASE_URL`. Do not deploy until the owner approves the service plan and database cost. Do not replace or delete existing Render services to make room.
 
 ## Privacy and third-party services
 - Current location is requested only after the user taps the location button.
@@ -37,7 +37,7 @@ A Render Static Site can use this repository, branch `main`, build command `echo
 1. Create a PostgreSQL database.
 2. Apply `schema.sql` to that database.
 3. Set `DATABASE_URL`, `OWNER_ADMIN_TOKEN`, and optionally `DATABASE_SSL=true` in the hosting environment. Generate a long random owner token; never put it in GitHub or the browser.
-4. Install dependencies with `npm install`, then run `npm test` and `npm start`.
+4. Install dependencies with `npm install`, then run `npm test` and `npm start`. The same Node service serves `index.html` and `admin.html`.
 5. Check `/api/health`. The API will report that the database is not configured until `DATABASE_URL` is supplied.
 
 The backend is committed but not deployed and no database has been created. The static front end has not yet been wired to these API endpoints. The owner token must be kept private. Do not mark a provider or fare verified until its details and source have actually been checked.
