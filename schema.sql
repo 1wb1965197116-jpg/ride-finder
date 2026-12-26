@@ -1,45 +1,48 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE IF NOT EXISTS providers (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  name TEXT NOT NULL CHECK (length(name) BETWEEN 2 AND 160),
-  category TEXT NOT NULL CHECK (category IN ('taxi','rideshare','van','shuttle','limousine','private_driver','airport','accessible','other')),
-  phone TEXT,
-  website TEXT,
-  booking_url TEXT,
-  service_area TEXT NOT NULL,
-  description TEXT,
-  active BOOLEAN NOT NULL DEFAULT TRUE,
-  verified BOOLEAN NOT NULL DEFAULT FALSE,
-  verification_notes TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ name TEXT NOT NULL CHECK(length(name) BETWEEN 2 AND 160),
+ category TEXT NOT NULL CHECK(category IN ('taxi','rideshare','van','shuttle','limousine','private_driver','airport','accessible','other')),
+ phone TEXT, website TEXT, booking_url TEXT, service_area TEXT NOT NULL, description TEXT,
+ active BOOLEAN NOT NULL DEFAULT FALSE, verified BOOLEAN NOT NULL DEFAULT FALSE,
+ verification_notes TEXT, moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK(moderation_status IN ('pending','approved','rejected','suspended')),
+ moderation_note TEXT, verified_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS moderation_note TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS provider_fares (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  provider_id UUID NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
-  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
-  currency CHAR(3) NOT NULL DEFAULT 'USD',
-  fare_label TEXT NOT NULL,
-  passenger_capacity INTEGER CHECK (passenger_capacity IS NULL OR passenger_capacity > 0),
-  pickup_area TEXT,
-  destination_area TEXT,
-  source_url TEXT,
-  effective_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  expires_at TIMESTAMPTZ,
-  verified BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ provider_id UUID NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+ amount_cents INTEGER NOT NULL CHECK(amount_cents>=0), currency CHAR(3) NOT NULL DEFAULT 'USD',
+ fare_label TEXT NOT NULL, passenger_capacity INTEGER CHECK(passenger_capacity IS NULL OR passenger_capacity>0),
+ min_passengers INTEGER NOT NULL DEFAULT 1 CHECK(min_passengers BETWEEN 1 AND 100),
+ vehicle_class TEXT CHECK(vehicle_class IS NULL OR vehicle_class IN ('sedan','premium','suv','xl','van','minibus','wheelchair_accessible','other')),
+ luggage_capacity INTEGER CHECK(luggage_capacity IS NULL OR luggage_capacity>=0),
+ pickup_area TEXT, destination_area TEXT, source_url TEXT,
+ effective_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expires_at TIMESTAMPTZ,
+ verified BOOLEAN NOT NULL DEFAULT FALSE,
+ moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK(moderation_status IN ('pending','approved','rejected','suspended')),
+ moderation_note TEXT, verified_at TIMESTAMPTZ,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS min_passengers INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS vehicle_class TEXT;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS luggage_capacity INTEGER;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS moderation_note TEXT;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS admin_audit_log (
-  id BIGSERIAL PRIMARY KEY,
-  action TEXT NOT NULL,
-  entity_type TEXT NOT NULL,
-  entity_id TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+ id BIGSERIAL PRIMARY KEY, action TEXT NOT NULL, entity_type TEXT NOT NULL,
+ entity_id TEXT, details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE admin_audit_log ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '{}'::jsonb;
 
-CREATE INDEX IF NOT EXISTS providers_area_active_idx ON providers (active, service_area);
-CREATE INDEX IF NOT EXISTS provider_fares_lookup_idx ON provider_fares (provider_id, verified, expires_at);
-CREATE INDEX IF NOT EXISTS provider_fares_price_idx ON provider_fares (amount_cents) WHERE verified = TRUE;
+CREATE INDEX IF NOT EXISTS providers_area_active_idx ON providers(active,moderation_status,service_area);
+CREATE INDEX IF NOT EXISTS provider_fares_lookup_idx ON provider_fares(provider_id,moderation_status,verified,expires_at);
+CREATE INDEX IF NOT EXISTS provider_fares_price_idx ON provider_fares(amount_cents) WHERE verified=TRUE AND moderation_status='approved';
+CREATE INDEX IF NOT EXISTS provider_fares_history_idx ON provider_fares(provider_id,created_at DESC);
