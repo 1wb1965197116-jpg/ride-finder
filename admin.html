@@ -32,6 +32,8 @@
   </section>
 
   <section id="providerPanel" class="panel hidden">
+    <h2>Manage existing providers</h2><button id="loadProviders" class="secondary" type="button">Load provider records</button><div id="providerInventory" class="status">Connect first to manage records.</div>
+    <button id="newProvider" class="secondary" type="button">Add a new provider</button>
     <h2>Add a transportation provider</h2>
     <p>Only add real businesses whose details you have checked. Marking a provider verified is an owner attestation, not an automatic background check.</p>
     <form id="providerForm">
@@ -107,6 +109,49 @@
       message('authStatus', error.message === 'Owner authorization required.' ? 'Access denied. Check the token and try again.' : error.message);
     }
   });
+  el('loadProviders').addEventListener('click', async () => {
+    try {
+      const data = await api('/api/owner/providers');
+      const box = el('providerInventory');
+      box.replaceChildren();
+      if (!data.providers.length) { box.textContent = 'No providers have been added yet.'; return; }
+      data.providers.forEach((p) => {
+        const item = document.createElement('div');
+        item.className = 'status';
+        const title = document.createElement('strong');
+        title.textContent = p.name + ' · ' + p.category + ' · ' + p.service_area;
+        const detail = document.createElement('p');
+        detail.textContent = (p.active ? 'Active' : 'Inactive') + ' · ' + (p.verified ? 'Provider verified' : 'Not verified') + (p.latest_fare_amount_cents != null ? ' · Latest fare: ' + (p.latest_fare_amount_cents / 100).toFixed(2) + ' ' + p.latest_fare_currency + (p.latest_fare_verified ? ' (verified)' : ' (unverified)') : ' · No fare record');
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'secondary';
+        edit.textContent = 'Edit provider';
+        edit.addEventListener('click', () => {
+          currentProviderId = p.id;
+          el('name').value = p.name || '';
+          el('category').value = p.category || 'other';
+          el('service_area').value = p.service_area || '';
+          el('phone').value = p.phone || '';
+          el('website').value = p.website || '';
+          el('booking_url').value = p.booking_url || '';
+          el('description').value = p.description || '';
+          el('verified').checked = p.verified === true;
+          el('verification_notes').value = p.verification_notes || '';
+          el('providerForm').scrollIntoView({behavior:'smooth',block:'start'});
+          message('providerStatus', 'Editing provider: ' + p.name + '. Save changes to update this record.');
+          el('providerForm').querySelector('button[type="submit"]').textContent = 'Update provider';
+        });
+        item.append(title, detail, edit);
+        box.append(item);
+      });
+    } catch (error) { message('providerInventory', error.message); }
+  });
+  el('newProvider').addEventListener('click', () => {
+    currentProviderId = '';
+    el('providerForm').reset();
+    el('providerForm').querySelector('button[type="submit"]').textContent = 'Save provider';
+    message('providerStatus', 'Ready to add a new provider.');
+  });
   el('providerForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
@@ -116,10 +161,13 @@
         description:el('description').value, verified:el('verified').checked,
         verification_notes:el('verification_notes').value
       };
-      const result = await api('/api/owner/providers', { method:'POST', body:JSON.stringify(data) });
+      const editing = Boolean(currentProviderId);
+      const result = await api(editing ? '/api/owner/providers/' + encodeURIComponent(currentProviderId) : '/api/owner/providers', { method:editing ? 'PUT' : 'POST', body:JSON.stringify(data) });
       currentProviderId = result.provider.id;
+      el('providerForm').querySelector('button[type="submit"]').textContent = 'Update provider';
       el('farePanel').classList.remove('hidden');
-      message('providerStatus', 'Provider saved. Record ID: ' + currentProviderId);
+      message('providerStatus', (editing ? 'Provider updated. ' : 'Provider saved. ') + 'Record ID: ' + currentProviderId);
+      el('loadProviders').click();
     } catch (error) { message('providerStatus', error.message); }
   });
   el('fareForm').addEventListener('submit', async (event) => {
