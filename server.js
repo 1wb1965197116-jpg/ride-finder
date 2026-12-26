@@ -24,6 +24,11 @@ const categories = new Set(['taxi','rideshare','van','shuttle','limousine','priv
 const vehicleClasses = new Set(['sedan','premium','suv','xl','van','minibus','wheelchair_accessible','other']);
 const moderationStates = new Set(['pending','approved','rejected','suspended']);
 const clean = (v, n=500) => typeof v === 'string' ? v.trim().slice(0,n) : '';
+const normalizeMatchText = v => clean(v,500).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const normalizePhone = v => clean(v,40).replace(/\D/g,'');
+const websiteHost = v => { try { return v ? new URL(v).hostname.toLowerCase().replace(/^www\./,'') : ''; } catch { return ''; } };
+function duplicateScore(a,b) { const an=normalizeMatchText(a.name),bn=normalizeMatchText(b.name),aa=normalizeMatchText(a.service_area),ba=normalizeMatchText(b.service_area),ap=normalizePhone(a.phone),bp=normalizePhone(b.phone),aw=websiteHost(a.website),bw=websiteHost(b.website); let score=0,reasons=[]; if(an&&an===bn){score+=4;reasons.push('same normalized name');} if(a.category&&a.category===b.category){score+=1;reasons.push('same category');} if(aa&&ba&&(aa===ba||aa.includes(ba)||ba.includes(aa))){score+=1;reasons.push('overlapping service area');} if(ap&&bp&&ap===bp){score+=5;reasons.push('same phone');} if(aw&&bw&&aw===bw){score+=5;reasons.push('same website domain');} return {score,reasons}; }
+function fareFreshness(fare,now=new Date()) { const expiry=fare.expires_at?new Date(fare.expires_at):null,effective=fare.effective_at?new Date(fare.effective_at):null; if(!fare.source_url)return 'missing_source'; if(!expiry||!Number.isFinite(expiry.getTime()))return 'missing_expiry'; if(expiry<=now)return 'expired'; if(!effective||!Number.isFinite(effective.getTime())||effective<new Date(now.getTime()-30*86400000))return 'stale'; if(expiry>new Date(now.getTime()+30*86400000))return 'expiry_too_far'; return 'current'; }
 const safeUrl = v => { if (!v) return null; try { const u=new URL(v); return ['https:','http:'].includes(u.protocol) ? u.toString() : null; } catch { return null; } };
 const adminOK = token => {
   const expected=process.env.OWNER_ADMIN_TOKEN||'';
@@ -76,7 +81,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
     SELECT id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,effective_at,expires_at
     FROM provider_fares
     WHERE provider_id=p.id AND verified=TRUE AND moderation_status='approved'
-      AND currency='USD' AND (expires_at IS NULL OR expires_at>NOW())
+      AND currency='USD' AND source_url IS NOT NULL AND expires_at IS NOT NULL AND expires_at>NOW() AND expires_at<=NOW()+INTERVAL '30 days' AND effective_at>=NOW()-INTERVAL '30 days'
       AND (min_passengers IS NULL OR min_passengers <= $5)
       AND (passenger_capacity IS NULL OR passenger_capacity >= $5)
       AND (luggage_capacity IS NULL OR luggage_capacity >= $6)
@@ -85,7 +90,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
       AND (destination_area IS NULL OR $4::text IS NOT NULL AND destination_area ILIKE '%'||$4||'%')
     ORDER BY amount_cents ASC LIMIT 1
    ) f ON TRUE
-   WHERE p.active=TRUE AND p.moderation_status='approved'
+   WHERE p.active=TRUE AND p.moderation_status='approved' AND p.duplicate_review_status='clear'
      AND ($1::text IS NULL OR p.service_area ILIKE '%'||$1||'%')
      AND ($2::text IS NULL OR p.category=$2)
    ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
@@ -202,4 +207,4 @@ app.get('/admin',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.get('/admin.html',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.use((err,req,res,next)=>{console.error('Request failed:',err.message);res.status(500).json({error:'An unexpected server error occurred.'});});
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))app.listen(port,'0.0.0.0',()=>console.log('Ride Finder Pro listening on '+port));
-export {app,normalizeProvider,safeUrl};
+export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness};
