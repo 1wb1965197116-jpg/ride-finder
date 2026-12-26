@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Ride Finder Pro — Owner Admin</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172033;background:#f3f6fb}
+    *{box-sizing:border-box}body{margin:0}header{background:#101827;color:white;padding:22px 18px}
+    main{max-width:760px;margin:22px auto;padding:0 14px 40px}.panel{background:white;border:1px solid #dce3ed;border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 4px 18px #1720330a}
+    h1{font-size:22px;margin:0}h2{font-size:18px;margin:0 0 12px}p{line-height:1.45;color:#526078}
+    label{display:block;font-weight:650;font-size:14px;margin:12px 0 6px}
+    input,select,textarea{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;background:white}
+    textarea{min-height:76px}button{width:100%;border:0;border-radius:11px;padding:14px;font:inherit;font-weight:700;background:#1769d2;color:white;margin-top:14px}
+    button.secondary{background:#e8eef7;color:#172033}button:disabled{opacity:.55}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.status{padding:12px;border-radius:10px;background:#eef4ff;color:#1d477e;white-space:pre-wrap}
+    .hidden{display:none}.muted{font-size:13px;color:#65738a}.warn{color:#8a4b00}
+    @media(max-width:520px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<header><h1>Ride Finder Pro — Owner Admin</h1></header>
+<main>
+  <section class="panel">
+    <h2>Owner access</h2>
+    <p>Enter the private OWNER_ADMIN_TOKEN configured on the server. It is kept only in this page's memory and is not saved to browser storage.</p>
+    <label for="token">Owner access token</label>
+    <input id="token" type="password" autocomplete="off" placeholder="Paste owner token">
+    <button id="connect">Connect securely</button>
+    <div id="authStatus" class="status" role="status" aria-live="polite">Not connected.</div>
+  </section>
+
+  <section id="providerPanel" class="panel hidden">
+    <h2>Add a transportation provider</h2>
+    <p>Only add real businesses whose details you have checked. Marking a provider verified is an owner attestation, not an automatic background check.</p>
+    <form id="providerForm">
+      <label for="name">Provider name *</label><input id="name" required maxlength="160">
+      <div class="grid">
+        <div><label for="category">Category *</label><select id="category">
+          <option value="taxi">Taxi</option><option value="rideshare">Rideshare</option><option value="van">Van</option><option value="shuttle">Shuttle</option><option value="limousine">Limousine</option><option value="private_driver">Private driver</option><option value="airport">Airport transport</option><option value="accessible">Accessible transport</option><option value="other">Other</option>
+        </select></div>
+        <div><label for="service_area">Service area *</label><input id="service_area" required maxlength="240" placeholder="City, region, or coverage"></div>
+      </div>
+      <div class="grid">
+        <div><label for="phone">Phone</label><input id="phone" type="tel" maxlength="40"></div>
+        <div><label for="website">Website</label><input id="website" type="url" placeholder="https://"></div>
+      </div>
+      <label for="booking_url">Booking link</label><input id="booking_url" type="url" placeholder="https://">
+      <label for="description">Description</label><textarea id="description" maxlength="1000"></textarea>
+      <label><input id="verified" type="checkbox" style="width:auto"> I checked this provider's details and approve it as verified</label>
+      <label for="verification_notes">Verification notes</label><textarea id="verification_notes" maxlength="1000"></textarea>
+      <button type="submit">Save provider</button>
+    </form>
+    <div id="providerStatus" class="status" role="status" aria-live="polite">No provider submitted.</div>
+  </section>
+
+  <section id="farePanel" class="panel hidden">
+    <h2>Publish a fare for the provider just added</h2>
+    <p class="muted">Enter a real published price with its conditions. A fare is not price-ranked publicly unless you mark it verified. Set an expiry when the price may change.</p>
+    <form id="fareForm">
+      <label for="amount">Fare amount (USD) *</label><input id="amount" type="number" min="0" step="0.01" required>
+      <label for="fare_label">Fare description *</label><input id="fare_label" required maxlength="120" placeholder="Example: published airport flat fare">
+      <div class="grid">
+        <div><label for="capacity">Passenger capacity</label><input id="capacity" type="number" min="1" max="100"></div>
+        <div><label for="expires">Expiry date/time</label><input id="expires" type="datetime-local"></div>
+      </div>
+      <div class="grid">
+        <div><label for="pickup">Pickup area</label><input id="pickup" maxlength="120"></div>
+        <div><label for="destination">Destination area</label><input id="destination" maxlength="120"></div>
+      </div>
+      <label for="source">Source URL</label><input id="source" type="url" placeholder="https://">
+      <label><input id="fareVerified" type="checkbox" style="width:auto"> I checked this published fare and its source</label>
+      <button type="submit">Publish fare</button>
+    </form>
+    <div id="fareStatus" class="status" role="status" aria-live="polite">No fare submitted.</div>
+  </section>
+  <p class="muted">This admin page does not display or expose the secret after connection. Disconnect by refreshing or closing this page. Never share the owner token or place it in GitHub.</p>
+</main>
+<script>
+(() => {
+  let ownerToken = '';
+  let currentProviderId = '';
+  const el = (id) => document.getElementById(id);
+  const message = (id, value) => { el(id).textContent = value; };
+  async function api(url, options = {}) {
+    const response = await fetch(url, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ownerToken, ...(options.headers || {}) }
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || 'Request failed (' + response.status + ').');
+    return body;
+  }
+  el('connect').addEventListener('click', async () => {
+    ownerToken = el('token').value.trim();
+    if (!ownerToken) { message('authStatus', 'Enter the owner token first.'); return; }
+    try {
+      const response = await fetch('/api/health');
+      const health = await response.json();
+      if (!response.ok || !health.databaseConfigured) throw new Error('Server or database is not ready yet.');
+      await api('/api/owner/providers', { method: 'POST', body: JSON.stringify({ name:'__auth_check__', category:'other', service_area:'__auth_check__' }) })
+        .then(() => { throw new Error('Unexpected authorization probe response.'); })
+        .catch((error) => {
+          if (error.message === 'Owner authorization required.') throw error;
+          if (error.message === 'Unexpected authorization probe response.') throw error;
+          if (error.message.includes('already exists')) throw error;
+          if (error.message.includes('Provider name')) throw new Error('Token accepted, but connection probe needs server support.');
+          throw error;
+        });
+    } catch (error) {
+      // Do not create a dummy record. The health check is public; owner access is confirmed on the first save.
+      if (error.message === 'Owner authorization required.') {
+        ownerToken = '';
+        message('authStatus', 'Access denied. Check the token and try again.');
+        return;
+      }
+      if (error.message === 'Server or database is not ready yet.') {
+        ownerToken = '';
+        message('authStatus', error.message);
+        return;
+      }
+      // A valid token may pass authorization and then fail input validation; no record is inserted.
+      if (error.message.includes('Provider name')) {
+        el('providerPanel').classList.remove('hidden');
+        message('authStatus', 'Connected. Owner authorization accepted.');
+        return;
+      }
+      ownerToken = '';
+      message('authStatus', 'Could not confirm owner access: ' + error.message);
+    }
+  });
+  el('providerForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const data = {
+        name:el('name').value, category:el('category').value, service_area:el('service_area').value,
+        phone:el('phone').value, website:el('website').value, booking_url:el('booking_url').value,
+        description:el('description').value, verified:el('verified').checked,
+        verification_notes:el('verification_notes').value
+      };
+      const result = await api('/api/owner/providers', { method:'POST', body:JSON.stringify(data) });
+      currentProviderId = result.provider.id;
+      el('farePanel').classList.remove('hidden');
+      message('providerStatus', 'Provider saved. Record ID: ' + currentProviderId);
+    } catch (error) { message('providerStatus', error.message); }
+  });
+  el('fareForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!currentProviderId) return message('fareStatus', 'Save a provider first.');
+    try {
+      const data = {
+        amount_cents:Math.round(Number(el('amount').value) * 100),
+        fare_label:el('fare_label').value,
+        passenger_capacity:el('capacity').value ? Number(el('capacity').value) : null,
+        pickup_area:el('pickup').value, destination_area:el('destination').value,
+        source_url:el('source').value, expires_at:el('expires').value ? new Date(el('expires').value).toISOString() : null,
+        verified:el('fareVerified').checked
+      };
+      const result = await api('/api/owner/providers/' + encodeURIComponent(currentProviderId) + '/fares', { method:'POST', body:JSON.stringify(data) });
+      message('fareStatus', 'Fare saved. Public price ranking: ' + (result.fare.verified ? 'eligible after expiry/source checks' : 'not eligible until verified.'));
+    } catch (error) { message('fareStatus', error.message); }
+  });
+})();
+</script>
+</body>
+</html>
