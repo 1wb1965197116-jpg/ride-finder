@@ -49,12 +49,22 @@
         <div><label for="website">Website</label><input id="website" type="url" placeholder="https://"></div>
       </div>
       <label for="booking_url">Booking link</label><input id="booking_url" type="url" placeholder="https://">
+      <label for="directory_source_url">Business/source verification link</label><input id="directory_source_url" type="url" placeholder="https://official-provider-or-directory-source.example">
       <label for="description">Description</label><textarea id="description" maxlength="1000"></textarea>
       <p class="muted">New providers always enter pending moderation. Approve them from the inventory after checking their identity and service area.</p>
       <label for="verification_notes">Verification notes</label><textarea id="verification_notes" maxlength="1000"></textarea>
       <button type="submit">Save provider</button>
     </form>
     <div id="providerStatus" class="status" role="status" aria-live="polite">No provider submitted.</div>
+  </section>
+
+  <section id="importPanel" class="panel hidden">
+    <h2>Import nationwide provider listings</h2>
+    <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Imports are limited to 100 records and always enter pending moderation. Possible duplicates are flagged; nothing is automatically published.</p>
+    <label for="bulkProviders">Provider records (JSON)</label>
+    <textarea id="bulkProviders" rows="8" placeholder='[{"name":"Example Taxi","category":"taxi","service_area":"Jersey City, NJ","phone":"+1 201 555 0100","website":"https://example.com","directory_source_url":"https://official-source.example"}]'></textarea>
+    <button id="importProviders" type="button">Import provider records</button>
+    <div id="importStatus" class="status" role="status" aria-live="polite">No import submitted.</div>
   </section>
 
   <section id="reviewPanel" class="panel hidden">
@@ -115,12 +125,22 @@
       await api('/api/owner/session');
       el('providerPanel').classList.remove('hidden');
       el('reviewPanel').classList.remove('hidden');
+      el('importPanel').classList.remove('hidden');
       message('authStatus', 'Connected. Owner authorization accepted.');
       el('loadReviewQueue').click();
     } catch (error) {
       ownerToken = '';
       message('authStatus', error.message === 'Owner authorization required.' ? 'Access denied. Check the token and try again.' : error.message);
     }
+  });
+  el('importProviders').addEventListener('click',async()=>{
+    try{
+      const providers=JSON.parse(el('bulkProviders').value);
+      if(!Array.isArray(providers))throw new Error('Paste a JSON array of provider records.');
+      const result=await api('/api/owner/providers/import',{method:'POST',body:JSON.stringify({providers})});
+      message('importStatus','Imported '+result.imported+' records. '+result.pending+' are pending review; '+result.flagged_duplicates+' possible duplicates were flagged. Nothing was published.');
+      el('bulkProviders').value='';el('loadProviders').click();el('loadReviewQueue').click();
+    }catch(e){message('importStatus',e.message);}
   });
   el('loadProviders').addEventListener('click', async () => {
     try {
@@ -147,6 +167,7 @@
           el('phone').value = p.phone || '';
           el('website').value = p.website || '';
           el('booking_url').value = p.booking_url || '';
+          el('directory_source_url').value = p.directory_source_url || '';
           el('description').value = p.description || '';
           
           el('verification_notes').value = p.verification_notes || '';
@@ -224,7 +245,7 @@
     try {
       const data = {
         name:el('name').value, category:el('category').value, service_area:el('service_area').value,
-        phone:el('phone').value, website:el('website').value, booking_url:el('booking_url').value,
+        phone:el('phone').value, website:el('website').value, booking_url:el('booking_url').value, directory_source_url:el('directory_source_url').value,
         description:el('description').value,
         verification_notes:el('verification_notes').value
       };
