@@ -8,6 +8,7 @@ A mobile-first, standalone transportation discovery prototype. It is independent
 - Uber and Lyft launch links. The user confirms pickup, vehicle class (including XL/larger options where offered), availability, passenger details, and final fare inside the provider app.
 - Local discovery searches for taxis, airport cars, vans, shuttles, limousines, private drivers, group transport, and accessible rides.
 - A device-local provider list with phone, website, optional published fare, service area, and verification notes.
+- A shared-directory search on the main trip screen, including passenger count and optional pickup/destination filters; provider results show contact/booking links and verified published USD prices when they match the trip.
 - No background location tracking, sign-in, automatic trip history, fare claims, or API secrets in the browser.
 
 ## Important limitations
@@ -40,10 +41,10 @@ Render deployment is intentionally deferred. The current `render.yaml` describes
 4. Install dependencies with `npm install`, then run `npm test` and `npm start`. The same Node service serves `index.html` and `admin.html`.
 5. Check `/api/health`. The API will report that the database is not configured until `DATABASE_URL` is supplied.
 
-The backend is committed but not deployed and no database has been created. The static front end has not yet been wired to these API endpoints. The owner token must be kept private. Do not mark a provider or fare verified until its details and source have actually been checked.
+The backend and shared-directory search integration are committed but not deployed; no database has been created. The owner token must be kept private. Do not mark a provider or fare verified until its details and source have actually been checked.
 
 ## Remaining work
-1. Owner-friendly admin screen and connect the front end to the shared API.
+1. Expand owner management with provider listing/editing and stronger fare source/expiry validation.
 2. Add moderation, verification dates/expiry controls, pagination, and richer comparable-fare rules.
 3. Populate the nationwide directory only from checked, real provider records.
 4. Add API integration tests and operational monitoring.
