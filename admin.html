@@ -32,7 +32,7 @@
   </section>
 
   <section id="providerPanel" class="panel hidden">
-    <h2>Manage existing providers</h2><button id="loadProviders" class="secondary" type="button">Load provider records</button><div id="providerInventory" class="status">Connect first to manage records.</div>
+    <h2>Manage existing providers</h2><label for="providerSearch">Find provider by name, city, state, ZIP, phone, or service area</label><input id="providerSearch" type="search" placeholder="Search provider records"><label for="providerStatusFilter">Filter by moderation status</label><select id="providerStatusFilter"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="suspended">Suspended</option></select><p id="providerCount" class="muted">Provider inventory not loaded.</p><button id="loadProviders" class="secondary" type="button">Load provider records</button><div id="providerInventory" class="status">Connect first to manage records.</div>
     <button id="newProvider" class="secondary" type="button">Add a new provider</button>
     <h2>Add a transportation provider</h2>
     <p>Only add real businesses whose details you have checked. Marking a provider verified is an owner attestation, not an automatic background check.</p>
@@ -117,6 +117,7 @@
 (() => {
   let ownerToken = '';
   let currentProviderId = '';
+  let providerCards = [];
   const el = (id) => document.getElementById(id);
   const message = (id, value) => { el(id).textContent = value; };
   async function api(url, options = {}) {
@@ -157,11 +158,25 @@
       el('bulkProviders').value='';el('loadProviders').click();el('loadReviewQueue').click();
     }catch(e){message('importStatus',e.message);}
   });
+  function filterProviderInventory(){
+    const query=(el('providerSearch').value||'').trim().toLowerCase();
+    const status=el('providerStatusFilter').value;
+    let visible=0;
+    providerCards.forEach(({card,provider})=>{
+      const haystack=[provider.name,provider.category,provider.city,provider.state_code,provider.postal_code,provider.country_code,provider.service_area,provider.phone].filter(Boolean).join(' ').toLowerCase();
+      const match=(!query||haystack.includes(query))&&(!status||provider.moderation_status===status);
+      card.hidden=!match;if(match)visible++;
+    });
+    message('providerCount',providerCards.length+' total · '+visible+' shown');
+  }
+  el('providerSearch').addEventListener('input',filterProviderInventory);
+  el('providerStatusFilter').addEventListener('change',filterProviderInventory);
   el('loadProviders').addEventListener('click', async () => {
     try {
       const data = await api('/api/owner/providers');
       const box = el('providerInventory');
       box.replaceChildren();
+      providerCards=[];
       if (!data.providers.length) { box.textContent = 'No providers have been added yet.'; return; }
       data.providers.forEach((p) => {
         const item = document.createElement('div');
@@ -205,7 +220,9 @@
         historyButton.addEventListener('click', async()=>{ try { const data=await api('/api/owner/providers/'+encodeURIComponent(p.id)+'/fares'); const panel=document.createElement('div'); panel.className='status fare-history'; panel.textContent='Fare history: '+data.fares.length+' record(s).'; data.fares.forEach(f=>{const row=document.createElement('p');row.textContent=(Number(f.amount_cents)/100).toFixed(2)+' '+f.currency+' · '+f.fare_label+' · '+(f.vehicle_class||'unspecified')+' · '+f.min_passengers+'–'+(f.passenger_capacity??'unlimited')+' passengers · '+f.moderation_status+' · '+new Date(f.created_at).toLocaleString();panel.append(row);if(f.moderation_status!=='approved'){const b=document.createElement('button');b.type='button';b.textContent='Approve fare';b.addEventListener('click',async()=>{try{await api('/api/owner/fares/'+encodeURIComponent(f.id)+'/moderation',{method:'PATCH',body:JSON.stringify({status:'approved',verified:true,note:'Owner checked source and conditions.'})});historyButton.click();}catch(e){message('providerInventory',e.message);}});panel.append(b);}});item.append(panel); } catch(e){message('providerInventory',e.message);} });
         item.append(title, detail, edit, approve, suspend, historyButton);
         box.append(item);
+        providerCards.push({card:item,provider:p});
       });
+      filterProviderInventory();
     } catch (error) { message('providerInventory', error.message); }
   });
   async function loadDirectoryQueue(){
