@@ -52,7 +52,7 @@ function groupTripFeasible(fares, passengers, bags=0) {
  for(const fare of fares){
   const capacity=Number(fare.passenger_capacity),min=Number(fare.min_passengers??1),bagCapacity=Number(fare.luggage_capacity);
   if(!Number.isInteger(capacity)||capacity<1||!Number.isInteger(min)||min<1||min>capacity)return false;
-  if(bags>0&&(!Number.isInteger(bagCapacity)||bagCapacity<0))return false;
+  if(bags>0&&(fare.luggage_capacity==null||!Number.isInteger(bagCapacity)||bagCapacity<0))return false;
   minimum+=min;seats+=capacity;luggage+=bags>0?bagCapacity:0;
   if(minimum>passengers)return false;
  }
