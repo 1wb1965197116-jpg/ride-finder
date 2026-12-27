@@ -112,6 +112,10 @@
         <div><label for="vehicleClass">Vehicle size / class</label><select id="vehicleClass"><option value="">Any / not specified</option><option value="sedan">Sedan</option><option value="premium">Premium</option><option value="suv">SUV</option><option value="xl">XL</option><option value="van">Van</option><option value="minibus">Minibus</option><option value="wheelchair_accessible">Wheelchair accessible</option><option value="other">Other</option></select></div>
         <div><label for="luggageCapacity">Large-bag capacity</label><input id="luggageCapacity" type="number" min="0" max="100"></div>
       </div>
+      <div id="accessibleFareFields" class="grid hidden">
+        <div><label for="wheelchairSpaces">Confirmed wheelchair spaces (0–8)</label><input id="wheelchairSpaces" type="number" min="0" max="8"></div>
+        <div><label for="boardingMethod">Boarding method</label><select id="boardingMethod"><option value="">Not recorded</option><option value="ramp">Ramp</option><option value="lift">Lift</option><option value="not_specified">Not specified</option></select></div>
+      </div>
       <label for="expires">Expiry date/time *</label><input id="expires" type="datetime-local" required>
       <div class="grid">
         <div><label for="pickup">Pickup area</label><input id="pickup" maxlength="120"></div>
@@ -360,6 +364,7 @@
       el('loadProviders').click();
     } catch (error) { message('providerStatus', error.message); }
   });
+  el('vehicleClass').addEventListener('change',()=>{el('accessibleFareFields').classList.toggle('hidden',el('vehicleClass').value!=='wheelchair_accessible');});
   el('fareForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!currentProviderId) return message('fareStatus', 'Save a provider first.');
@@ -369,6 +374,7 @@
         fare_label:el('fare_label').value,
         passenger_capacity:el('capacity').value ? Number(el('capacity').value) : null,
         min_passengers:Number(el('minCapacity').value||1), vehicle_class:el('vehicleClass').value||null, luggage_capacity:el('luggageCapacity').value!==''?Number(el('luggageCapacity').value):null,
+        wheelchair_spaces:el('wheelchairSpaces').value!==''?Number(el('wheelchairSpaces').value):null, boarding_method:el('boardingMethod').value||null,
         pickup_area:el('pickup').value, destination_area:el('destination').value,
         source_url:el('source').value, expires_at:el('expires').value ? new Date(el('expires').value).toISOString() : null,
         verified:false
