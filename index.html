@@ -78,7 +78,7 @@ function renderGroupComparison(providers){
  const box=$('groupComparison');box.replaceChildren();
  const passengers=Number($('passengers').value),bags=Number($('bags').value);
  const routeRequested=Boolean($('pickup').value.trim()||$('destination').value.trim());
- function airportFareTotal(p){if(!['included','excluded','not_applicable'].includes(p.airport_fee_status)||!['included','excluded','not_applicable'].includes(p.parking_fee_status)||!['included','excluded','not_applicable'].includes(p.toll_fee_status))return null;let total=Number(p.amount_cents);for(const [s,a] of [['airport_fee_status','airport_fee_cents'],['parking_fee_status','parking_fee_cents'],['toll_fee_status','toll_fee_cents']]){if(p[s]==='excluded'){if(!Number.isSafeInteger(Number(p[a]))||Number(p[a])<0)return null;total+=Number(p[a]);}}return Number.isSafeInteger(total)?total:null;}
+ function airportFareTotal(p){if(!['included','excluded','not_applicable'].includes(p.airport_fee_status)||!['included','excluded','not_applicable'].includes(p.parking_fee_status)||!['included','excluded','not_applicable'].includes(p.toll_fee_status))return null;let total=Number(p.amount_cents);for(const [s,a] of [['airport_fee_status','airport_fee_cents'],['parking_fee_status','parking_fee_cents'],['toll_fee_status','toll_fee_cents']]){if(p[s]==='excluded'){if(p[a]===null||p[a]===undefined||!Number.isSafeInteger(Number(p[a]))||Number(p[a])<0)return null;total+=Number(p[a]);}}return Number.isSafeInteger(total)?total:null;}
  const eligible=providers.filter(p=>{
   const price=Number(p.amount_cents),capacity=Number(p.passenger_capacity),minimum=Number(p.min_passengers??1),bagCapacity=Number(p.luggage_capacity);
   const requestedClass=$('vehicleClass').value;
