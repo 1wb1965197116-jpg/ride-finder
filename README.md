@@ -144,6 +144,17 @@ The public directory still displays only approved providers and approved, verifi
 
 ## Group-trip comparison
 
+- The trip screen supports parties of 1–100 passengers and 0–50 large bags.
+- The API returns smaller individual vehicle fares for multi-vehicle comparison while marking each individual fare's fit for the entire party.
+- The comparison can combine up to eight distinct provider listings, subject to confirmed seat capacity, each fare's minimum passenger requirement, requested luggage capacity, route-specific coverage when a route is entered, and any requested wheelchair spaces.
+- It shows combined published USD fare, per-passenger cost, total seats, minimum passenger count across the selected bookings, and large-bag capacity.
+- It evaluates up to 24 capacity/value candidates with a bounded search budget. If that budget is reached, the interface warns that results may not be globally optimal.
+- Airport-transfer and accessible-transport quick actions filter the shared directory and open broader local web searches.
+- Accessible fare records can specify wheelchair spaces and ramp or lift boarding. When a wheelchair-space count is requested, results must confirm enough spaces and a ramp or lift. This does not verify vehicle dimensions, securement hardware, transfer assistance, or the exact service arrangements; confirm these directly with the operator.
+- A directory listing represents one vehicle only. The app does not assume a provider can supply multiple vehicles and does not guarantee same-trip booking, airport fees, availability, or final prices.
+- Unknown prices and unconfirmed capacities are never treated as zero or assumed to fit.
+
+
 - The trip screen supports parties of 1–100 passengers.
 - The API can return smaller individual vehicle fares for multi-vehicle comparison while still marking each individual fare as insufficient for the entire group when appropriate.
 - The comparison can combine up to eight distinct provider listings, subject to confirmed passenger capacity, each fare's minimum passenger requirement, requested luggage capacity, and route-specific coverage when a route is entered.
@@ -160,3 +171,11 @@ The public directory still displays only approved providers and approved, verifi
 - Unknown prices and unconfirmed capacities are excluded from the group total rather than treated as zero or assumed to fit.
 - The comparison uses distinct provider listings and does not assume a provider can supply multiple vehicles. Users must confirm that each provider can accept the same trip, coordinate pickup times, and honor the published fare.
 - The result is a comparison of eligible published fares, not a live quote or availability guarantee.
+
+
+## Wheelchair-accessibility comparison
+- Fare records can state the number of wheelchair spaces (0–8) and boarding method (ramp or lift).
+- Accessible vehicle fare records must identify the wheelchair-accessible vehicle class and a confirmed wheelchair-space count.
+- A trip can request up to four wheelchair spaces. The public search excludes fares without enough confirmed spaces or a confirmed ramp/lift when this requirement is set.
+- These fields are provider-supplied and owner-reviewed; they do not establish vehicle dimensions, wheelchair securement, transfer assistance, driver training, or current vehicle availability. Confirm those details with the provider.
+- Apply the updated idempotent `schema.sql` migration to the existing database before relying on the new fields.
