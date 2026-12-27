@@ -43,6 +43,14 @@
           <option value="taxi">Taxi</option><option value="rideshare">Rideshare</option><option value="van">Van</option><option value="shuttle">Shuttle</option><option value="limousine">Limousine</option><option value="private_driver">Private driver</option><option value="airport">Airport transport</option><option value="accessible">Accessible transport</option><option value="other">Other</option>
         </select></div>
         <div><label for="service_area">Service area *</label><input id="service_area" required maxlength="240" placeholder="City, region, or coverage"></div>
+      <div class="grid">
+        <div><label for="country_code">Country code</label><input id="country_code" maxlength="2" value="US" placeholder="US"></div>
+        <div><label for="state_code">State code (US)</label><input id="state_code" maxlength="2" placeholder="NJ"></div>
+      </div>
+      <div class="grid">
+        <div><label for="city">City</label><input id="city" maxlength="120" placeholder="Jersey City"></div>
+        <div><label for="postal_code">ZIP / postal code</label><input id="postal_code" maxlength="20" placeholder="07302"></div>
+      </div>
       </div>
       <div class="grid">
         <div><label for="phone">Phone</label><input id="phone" type="tel" maxlength="40"></div>
@@ -60,7 +68,7 @@
 
   <section id="importPanel" class="panel hidden">
     <h2>Import nationwide provider listings</h2>
-    <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Imports are limited to 100 records and always enter pending moderation. Possible duplicates are flagged; nothing is automatically published.</p>
+    <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Add country_code (default US), state_code, city, and postal_code to make nationwide filtering precise. Imports are limited to 100 records and always enter pending moderation. Possible duplicates are flagged; nothing is automatically published.</p>
     <label for="bulkProviders">Provider records (JSON)</label>
     <textarea id="bulkProviders" rows="8" placeholder='[{"name":"Example Taxi","category":"taxi","service_area":"Jersey City, NJ","phone":"+1 201 555 0100","website":"https://example.com","directory_source_url":"https://official-source.example"}]'></textarea>
     <button id="importProviders" type="button">Import provider records</button>
@@ -159,7 +167,7 @@
         const item = document.createElement('div');
         item.className = 'status';
         const title = document.createElement('strong');
-        title.textContent = p.name + ' · ' + p.category + ' · ' + p.service_area;
+        title.textContent = p.name + ' · ' + p.category + ' · ' + [p.city,p.state_code,p.postal_code,p.country_code].filter(Boolean).join(', ') + ' · ' + p.service_area;
         const detail = document.createElement('p');
         detail.textContent = 'Moderation: ' + p.moderation_status + (p.latest_fare_amount_cents != null ? ' · Latest fare: ' + (p.latest_fare_amount_cents / 100).toFixed(2) + ' ' + p.latest_fare_currency + ' · Fare status: ' + p.latest_fare_status : ' · No fare record');
         const edit = document.createElement('button');
@@ -171,6 +179,10 @@
           el('name').value = p.name || '';
           el('category').value = p.category || 'other';
           el('service_area').value = p.service_area || '';
+          el('country_code').value = (p.country_code || 'US').trim();
+          el('state_code').value = (p.state_code || '').trim();
+          el('city').value = p.city || '';
+          el('postal_code').value = p.postal_code || '';
           el('phone').value = p.phone || '';
           el('website').value = p.website || '';
           el('booking_url').value = p.booking_url || '';
@@ -276,6 +288,7 @@
     try {
       const data = {
         name:el('name').value, category:el('category').value, service_area:el('service_area').value,
+        country_code:el('country_code').value, state_code:el('state_code').value, city:el('city').value, postal_code:el('postal_code').value,
         phone:el('phone').value, website:el('website').value, booking_url:el('booking_url').value, directory_source_url:el('directory_source_url').value,
         description:el('description').value,
         verification_notes:el('verification_notes').value
