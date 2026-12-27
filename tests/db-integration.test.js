@@ -44,6 +44,19 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     assert.ok(health, 'API server should become healthy');
     assert.equal(health.databaseConfigured, true);
 
+    // Owner-only fixed-ID fill: exact ID and name, both fields blank, no protected changes.
+    const targets=[['4dbecee2-6454-447e-8af4-89d6d65fd990','GO Airlink NYC',null,null],['9c2a304d-48c6-4247-bdb5-415f0e3e7509','Happy Limousine','Existing City',null],['1f2f6f84-cc62-43e6-8e10-ba5072a78bc4','Wrong Provider',null,null],['f98f3c01-9e09-438b-b694-620375da79a7','Legacy Limousine',null,null]];
+    for(const [id,name,city,state] of targets)await pool.query("INSERT INTO providers(id,name,category,service_area,country_code,city,state_code,moderation_status,active,verified) VALUES($1,$2,'taxi','test','US',$3,$4,'approved',true,true)",[id,name,city,state]);
+    const fillUrl=`${base}/api/owner/providers/fill-known-locations`;
+    assert.equal((await fetch(fillUrl,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
+    const fillResponse=await fetch(fillUrl,{method:'POST',headers,body:'{}'}); assert.equal(fillResponse.status,200);const fill=await fillResponse.json();
+    assert.equal(fill.results.length,12);assert.equal(fill.results[0].status,'updated');assert.match(fill.results[1].reason,/already set/);assert.match(fill.results[2].reason,/Name does not match/);assert.match(fill.results[3].reason,/not found/);assert.match(fill.legacy,/not changed/);
+    const protectedRows=await pool.query('SELECT id,city,state_code,moderation_status,active,verified FROM providers WHERE id=ANY($1::uuid[])',[targets.map(x=>x[0])]);
+    const updated=protectedRows.rows.find(x=>x.id===targets[0][0]);assert.equal(updated.city,'New York');assert.equal(updated.state_code,'NY');assert.equal(updated.moderation_status,'approved');assert.equal(updated.active,true);assert.equal(updated.verified,true);
+    const legacy=protectedRows.rows.find(x=>x.id===targets[3][0]);assert.equal(legacy.city,null);assert.equal(legacy.state_code,null);
+    const again=await (await fetch(fillUrl,{method:'POST',headers,body:'{}'})).json();assert.equal(again.results[0].status,'skipped');
+    await pool.query('TRUNCATE provider_directory_checks, provider_fares, providers, admin_audit_log RESTART IDENTITY CASCADE');
+
     const created = await fetch(`${base}/api/owner/providers`, {
       method: 'POST', headers,
       body: JSON.stringify({

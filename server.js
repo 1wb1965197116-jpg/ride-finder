@@ -346,6 +346,38 @@ function importLocationMatch(a,b){
  if((ac&&bc&&ac===bc)||(as&&bs&&as===bs))return 'match';
  return 'uncertain';
 }
+// Explicit owner-approved IDs; never infer a target from a provider name.
+const approvedLocationFill = [
+ ['4dbecee2-6454-447e-8af4-89d6d65fd990','GO Airlink NYC','New York','NY'],
+ ['9c2a304d-48c6-4247-bdb5-415f0e3e7509','Happy Limousine','Orlando','FL'],
+ ['1f2f6f84-cc62-43e6-8e10-ba5072a78bc4','High Society Limousine','Reno','NV'],
+ ['57e73902-eb83-4baf-96ce-b45feca4494a','Mears Connect','Orlando','FL'],
+ ['5ef085b4-157e-4c96-8807-82fc2fa89756','North Lake Tahoe Express','Truckee','CA'],
+ ['36e567be-4b0c-46dd-8d26-e6f2b454de1a','Reno-Sparks Cab','Reno','NV'],
+ ['e3ca2d41-081a-4cb1-b76e-68c3243d1665','State Shuttle','Lake Hopatcong','NJ'],
+ ['da6499e2-5677-48b4-8edc-f73b75d68341','Super Trans','Bensalem','PA'],
+ ['3d516379-764a-4995-9ee6-ddcd869e99ff','Trenton Taxi','Trenton','NJ'],
+ ['d6670bbd-c83b-4454-baf8-b862d3c25498','Tri-State Chauffeurs','Hightstown','NJ'],
+ ['477fc4a2-5027-465f-852c-338b63556775','Yellow Cab of Orlando','Orlando','FL'],
+ ['144f5332-8c7f-4be4-a7c2-3f20a7c7c3d5','Yellow Checker Star Transportation','Las Vegas','NV']
+];
+app.post('/api/owner/providers/fill-known-locations',requireDb,requireAdmin,async(req,res,next)=>{
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN'); const results=[];
+  for(const [id,expected,city,state] of approvedLocationFill){
+   const found=await client.query('SELECT id,name,city,state_code FROM providers WHERE id=$1 FOR UPDATE',[id]);
+   if(!found.rowCount){results.push({id,name:expected,status:'skipped',reason:'Record not found.'});continue;}
+   const row=found.rows[0];
+   if(row.name.trim().toLowerCase()!==expected.toLowerCase()){results.push({id,name:row.name,status:'skipped',reason:'Name does not match expected '+expected+'.'});continue;}
+   if((row.city||'').trim()||(row.state_code||'').trim()){results.push({id,name:row.name,status:'skipped',reason:'City or state is already set; nothing overwritten.',city:row.city,state_code:row.state_code});continue;}
+   await client.query('UPDATE providers SET city=$2,state_code=$3,updated_at=NOW() WHERE id=$1',[id,city,state]);
+   await audit(client,'fill_known_location','provider',id,{city,state_code:state});
+   results.push({id,name:row.name,status:'updated',city,state_code:state});
+  }
+  await client.query('COMMIT');res.json({results,legacy:'Legacy Limousine was not changed; its business city needs the owner’s decision.'});
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});next(e);}finally{client.release();}
+});
 app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next)=>{
  const client=await pool.connect();
  try{
@@ -354,7 +386,7 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
   // Validate the entire batch before changing anything, including rows later skipped.
   const normalized=records.map((row,i)=>{
    try { const p=normalizeProvider(row); if(!p.directory_source_url)throw Error('Every imported provider needs a directory_source_url.'); return p; }
-   catch(e){throw Error('Row '+(i+1)+': '+e.message);}
+   catch(e){throw Error('Row '+(i+1)+(typeof row?.name==='string'?' ('+clean(row.name,160)+')':'')+': '+e.message);}
   });
   await client.query('BEGIN');
   // Serialize imports and concurrent inserts while matching, including records created in this batch.
