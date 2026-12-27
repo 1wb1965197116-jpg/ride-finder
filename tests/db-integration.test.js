@@ -63,8 +63,8 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     const duplicate=(await pool.query("INSERT INTO providers(name,category,service_area,country_code,moderation_status) VALUES('Happy Limousine','taxi','other','US','pending') RETURNING id")).rows[0].id;
     const suggested=(await pool.query("INSERT INTO providers(name,category,service_area,country_code,phone,website,moderation_status) VALUES('Example Exact','taxi','one','US','123','https://example.org','approved') RETURNING id")).rows[0].id;
     await pool.query("INSERT INTO providers(name,category,service_area,country_code,moderation_status) VALUES('Example Exact','taxi','two','US','pending')");
-    const labels=await (await fetch(`${base}/api/owner/providers?q=Happy&status=pending`,{headers})).json();assert.equal(labels.providers.find(p=>p.id===duplicate).owner_keep_badge,'owner_named_duplicate');
-    const originals=await (await fetch(`${base}/api/owner/providers?q=Happy&status=approved`,{headers})).json();assert.equal(originals.providers.find(p=>p.id===keepId).owner_keep_badge,'original_keep');
+    const labels=await (await fetch(`${base}/api/owner/providers?q=Happy&status=pending`,{headers})).json();assert.equal(labels.providers.find(p=>p.id===duplicate).owner_keep_badge,null);
+    const originals=await (await fetch(`${base}/api/owner/providers?q=Happy&status=approved`,{headers})).json();assert.equal(originals.providers.find(p=>p.id===keepId).owner_keep_badge,null);
     const examples=await (await fetch(`${base}/api/owner/providers?q=Example%20Exact`,{headers})).json();assert.equal(examples.providers.find(p=>p.id===suggested).owner_keep_badge,'suggested_keep');assert.equal(examples.providers.find(p=>p.id!==suggested).owner_keep_badge,null);
     await pool.query('DELETE FROM providers WHERE id=$1',[keepId]);
     const missingKeep=await (await fetch(`${base}/api/owner/providers?q=Happy`,{headers})).json();assert.equal(missingKeep.providers[0].owner_keep_badge,null);

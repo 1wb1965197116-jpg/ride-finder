@@ -300,18 +300,6 @@ app.get('/api/owner/providers/:id/directory-history',requireDb,requireAdmin,asyn
   res.json({checks:r.rows});
  }catch(e){next(e);}
 });
-// Display-only owner keep choices; match both exact name and exact ID.
-const ownerKeepIds = {
- 'Happy Limousine':'9c2a304d-48c6-4247-bdb5-415f0e3e7509',
- 'High Society Limousine':'1f2f6f84-cc62-43e6-8e10-ba5072a78bc4',
- 'Reno-Sparks Cab':'36e567be-4b0c-46dd-8d26-e6f2b454de1a',
- 'Yellow Cab of Orlando':'477fc4a2-5027-465f-852c-338b63556775',
- 'Tri-State Chauffeurs':'d6670bbd-c83b-4454-baf8-b862d3c25498',
- 'GO Airlink NYC':'4dbecee2-6454-447e-8af4-89d6d65fd990',
- 'North Lake Tahoe Express':'5ef085b4-157a-4c96-8807-82fc2fa89756',
- 'Mears Connect':'57e73902-eb83-4baf-96ce-b45feca4494a',
- 'Super Trans':'da6499e2-5677-48b4-8edc-f73b75d68341'
-};
 app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
  try {
   const pageRaw=Number.parseInt(req.query.page,10),limitRaw=Number.parseInt(req.query.limit,10);
@@ -346,11 +334,9 @@ app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
      CASE WHEN NULLIF(TRIM(p.directory_source_url),'') IS NOT NULL THEN 1 ELSE 0 END) AS detail_score
     FROM providers p WHERE p.name=ANY($1::text[])`,[names]):{rows:[]};
   const providers=result.rows.map(p=>{
-   const group=groups.rows.filter(x=>x.name===p.name),keep=ownerKeepIds[p.name];
+   const group=groups.rows.filter(x=>x.name===p.name);
    let owner_keep_badge=null;
-   if(keep){
-    if(group.some(x=>x.id===keep))owner_keep_badge=p.id===keep?'original_keep':'owner_named_duplicate';
-   }else if(group.length>1){
+   if(group.length>1){
     const max=Math.max(...group.map(x=>x.detail_score));
     const best=group.filter(x=>x.detail_score===max);
     if(best.length===1&&best[0].id===p.id)owner_keep_badge='suggested_keep';
