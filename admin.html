@@ -90,6 +90,8 @@
     <h2>Moderation and verification queue</h2>
     <p class="muted">Review pending providers and fares, record rejection reasons, and check expiring fares or providers due for re-verification.</p>
     <button id="loadReviewQueue" class="secondary" type="button">Refresh review queue</button>
+    <button id="approvePending" type="button">Accept all pending providers</button>
+    <div id="bulkApprovalStatus" class="muted" role="status" aria-live="polite">Only pending providers will be approved. Approval does not verify their details; duplicate and directory restrictions still apply.</div>
     <div id="reviewQueue" class="status" aria-live="polite">Connect first to view the queue.</div>
   </section>
   <section id="auditPanel" class="panel hidden">
@@ -388,6 +390,19 @@
   el('auditEntity').addEventListener('change',()=>{auditPage=1;el('loadAudit').click();});
   el('auditPrev').addEventListener('click',()=>{if(auditPage>1){auditPage--;el('loadAudit').click();}});
   el('auditNext').addEventListener('click',()=>{if(auditPage<auditPages){auditPage++;el('loadAudit').click();}});
+  el('approvePending').addEventListener('click',async()=>{
+    const button=el('approvePending');button.disabled=true;
+    try{
+      const data=await api('/api/owner/providers?status=pending&limit=10');
+      const count=data.total;
+      if(!count){message('bulkApprovalStatus','No pending providers to approve.');return;}
+      if(!confirm('Approve all '+count+' currently pending providers? The queue may change before approval. This can make them public, but does not verify their details.')){message('bulkApprovalStatus','No providers approved.');return;}
+      message('bulkApprovalStatus','Approving pending providers…');
+      const result=await api('/api/owner/providers/approve-pending',{method:'POST'});
+      message('bulkApprovalStatus','Approved '+result.approved+' pending providers. Their details were not marked verified; duplicate and directory restrictions still apply.');
+      el('loadReviewQueue').click();el('loadProviders').click();
+    }catch(e){message('bulkApprovalStatus',e.message)}finally{button.disabled=false;}
+  });
   el('loadReviewQueue').addEventListener('click', async () => {
     const box=el('reviewQueue'); box.replaceChildren();
     try {

@@ -355,6 +355,21 @@ app.put('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{
   await audit(pool,'update','provider',req.params.id,{fields:'provider details'});res.json({provider:r.rows[0]});
  }catch(e){if(!e.code)return res.status(400).json({error:e.message});next(e);}
 });
+// Approval is not verification. Existing duplicate and directory safeguards remain in force.
+app.post('/api/owner/providers/approve-pending',requireDb,requireAdmin,async(req,res,next)=>{
+ try{
+  const result=await pool.query(`WITH changed AS (
+   UPDATE providers SET moderation_status='approved',active=TRUE,verified=FALSE,verified_at=NULL,
+    moderation_note='Bulk approved by owner; not independently verified.',rejection_reason=NULL,
+    last_reviewed_at=NOW(),next_review_at=NOW()+INTERVAL '90 days',updated_at=NOW()
+   WHERE moderation_status='pending' RETURNING id
+  ), logged AS (
+   INSERT INTO admin_audit_log(action,entity_type,entity_id,details)
+   SELECT 'moderate','provider',id::text,jsonb_build_object('status','approved','method','bulk','verified',false) FROM changed RETURNING entity_id
+  ) SELECT count(*)::int AS approved FROM logged`);
+  res.json({approved:result.rows[0].approved});
+ }catch(e){next(e);}
+});
 app.patch('/api/owner/providers/:id/moderation',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const status=clean(req.body.status,20), note=clean(req.body.note,1000);
