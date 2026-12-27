@@ -53,8 +53,9 @@ function requestOnce(url, method, pinnedIP) {
       servername: url.hostname,
       lookup: (_hostname, _options, callback) => callback(null, pinnedIP, 4)
     }, res => {
-      res.resume();
-      res.on('end', () => resolve({ status: res.statusCode || 0, location: res.headers.location || null }));
+      const result = { status: res.statusCode || 0, location: res.headers.location || null };
+      res.destroy(); // Only response headers are needed; never download page content.
+      resolve(result);
     });
     req.on('timeout', () => req.destroy(new Error('Request timed out.')));
     req.on('error', reject);
