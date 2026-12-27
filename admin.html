@@ -67,6 +67,11 @@
     <div id="importStatus" class="status" role="status" aria-live="polite">No import submitted.</div>
   </section>
 
+  <section id="directoryPanel" class="panel hidden">
+    <h2>Nationwide directory refresh</h2>
+    <p class="muted">Manually inspect the provider's official page, phone, and booking link. Record only what you actually checked. Changed or unreachable providers are automatically suspended from public search.</p>
+    <div id="directoryQueue" class="status">Connect first to view listings due for refresh.</div>
+  </section>
   <section id="reviewPanel" class="panel hidden">
     <h2>Moderation and verification queue</h2>
     <p class="muted">Review pending providers and fares, record rejection reasons, and check expiring fares or providers due for re-verification.</p>
@@ -125,9 +130,11 @@
       await api('/api/owner/session');
       el('providerPanel').classList.remove('hidden');
       el('reviewPanel').classList.remove('hidden');
+      el('directoryPanel').classList.remove('hidden');
       el('importPanel').classList.remove('hidden');
       message('authStatus', 'Connected. Owner authorization accepted.');
       el('loadReviewQueue').click();
+      loadDirectoryQueue();
     } catch (error) {
       ownerToken = '';
       message('authStatus', error.message === 'Owner authorization required.' ? 'Access denied. Check the token and try again.' : error.message);
@@ -189,6 +196,25 @@
       });
     } catch (error) { message('providerInventory', error.message); }
   });
+  async function loadDirectoryQueue(){
+    const box=el('directoryQueue');box.replaceChildren();
+    try{
+      const data=await api('/api/owner/review-queue');
+      const items=data.directory_refresh_due||[];
+      const h=document.createElement('h3');h.textContent='Listings due for a check ('+items.length+')';box.append(h);
+      if(!items.length){const p=document.createElement('p');p.textContent='No approved provider listings are currently due.';box.append(p);return;}
+      items.forEach(record=>{
+        const card=document.createElement('div');card.className='status';
+        const title=document.createElement('strong');title.textContent=record.name+' · '+record.category+' · '+record.service_area;card.append(title);
+        const details=document.createElement('p');details.textContent='Status: '+record.directory_check_status+' · Last checked: '+(record.last_directory_checked_at?new Date(record.last_directory_checked_at).toLocaleString():'never')+' · Phone: '+(record.phone||'not listed');card.append(details);
+        for(const [label,url] of [['Official/source page',record.directory_source_url],['Website',record.website],['Booking page',record.booking_url]])if(url){const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open '+label;link.style.display='block';link.style.margin='6px 0';card.append(link);}
+        const note=document.createElement('textarea');note.maxLength=1000;note.placeholder='Required note for changed, unreachable, or manual review';card.append(note);
+        const actions=[['reachable','Checked — details still valid'],['changed','Details changed — suspend'],['unreachable','Page/provider unreachable — suspend'],['needs_manual_review','Needs manual review']];
+        actions.forEach(([status,label])=>{const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;button.addEventListener('click',async()=>{try{await api('/api/owner/providers/'+encodeURIComponent(record.id)+'/directory-check',{method:'PATCH',body:JSON.stringify({status,note:note.value.trim()})});await loadDirectoryQueue();el('loadProviders').click();el('loadReviewQueue').click();}catch(e){const msg=document.createElement('p');msg.textContent=e.message;card.append(msg);}});card.append(button);});
+        box.append(card);
+      });
+    }catch(e){const p=document.createElement('p');p.textContent=e.message;box.append(p);}
+  }
   el('loadReviewQueue').addEventListener('click', async () => {
     const box=el('reviewQueue'); box.replaceChildren();
     try {
