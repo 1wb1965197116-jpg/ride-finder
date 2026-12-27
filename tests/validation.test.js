@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, fareComparability, groupTripFeasible, validDirectoryCheckStatus } from '../server.js';
+import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, fareComparability, groupTripFeasible, accessibleVehicleFit, validDirectoryCheckStatus } from '../server.js';
 
 test('normalizes a valid provider record', () => {
   const provider = normalizeProvider({
@@ -106,4 +106,15 @@ test('group trip rejects unknown or insufficient luggage capacity',()=>{
 test('group trip rejects unknown luggage capacity when luggage is requested',()=>{
  assert.equal(groupTripFeasible([{min_passengers:1,passenger_capacity:10,luggage_capacity:null}],8,0),true);
  assert.equal(groupTripFeasible([{min_passengers:1,passenger_capacity:10,luggage_capacity:null}],8,1),false);
+});
+
+test('accessible fare requires wheelchair class, enough spaces and a confirmed ramp or lift',()=>{
+ assert.equal(accessibleVehicleFit({vehicle_class:'wheelchair_accessible',wheelchair_spaces:2,boarding_method:'ramp'},2),true);
+ assert.equal(accessibleVehicleFit({vehicle_class:'wheelchair_accessible',wheelchair_spaces:1,boarding_method:'lift'},2),false);
+ assert.equal(accessibleVehicleFit({vehicle_class:'wheelchair_accessible',wheelchair_spaces:2,boarding_method:'not_specified'},1),false);
+ assert.equal(accessibleVehicleFit({vehicle_class:'van',wheelchair_spaces:2,boarding_method:'ramp'},1),false);
+});
+test('accessible fare rejects invalid requested wheelchair counts',()=>{
+ assert.equal(accessibleVehicleFit({vehicle_class:'wheelchair_accessible',wheelchair_spaces:8,boarding_method:'lift'},0),false);
+ assert.equal(accessibleVehicleFit({vehicle_class:'wheelchair_accessible',wheelchair_spaces:8,boarding_method:'lift'},9),false);
 });
