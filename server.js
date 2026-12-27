@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import pg from 'pg';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -362,6 +363,30 @@ const approvedLocationFill = [
  ['477fc4a2-5027-465f-852c-338b63556775','Yellow Cab of Orlando','Orlando','FL'],
  ['144f5332-8c7f-4be4-a7c2-3f20a7c7c3d5','Yellow Checker Star Transportation','Las Vegas','NV']
 ];
+const publishedFares=JSON.parse(fs.readFileSync(path.join(root,'published-fares.json'),'utf8'));
+app.post('/api/owner/providers/load-published-fares',requireDb,requireAdmin,async(req,res,next)=>{
+ const client=await pool.connect();
+ try {
+  await client.query('BEGIN');
+  // Serialize matching and fare creation against other writers to avoid guessing or duplicating.
+  await client.query('LOCK TABLE providers IN SHARE MODE');
+  await client.query('LOCK TABLE provider_fares IN SHARE ROW EXCLUSIVE MODE');
+  const results=[];
+  for(const [name,url,fares] of publishedFares){
+   const matches=await client.query('SELECT id,name FROM providers WHERE name=$1 ORDER BY id',[name]);
+   if(matches.rowCount!==1){results.push({name,status:'skipped',reason:matches.rowCount===0?'No exact name match in provider inventory.':'Multiple exact name matches ('+matches.rowCount+'); owner review required.'});continue;}
+   const id=matches.rows[0].id;
+   const existing=await client.query('SELECT COUNT(*)::int AS count FROM provider_fares WHERE provider_id=$1',[id]);
+   if(existing.rows[0].count>0){results.push({name,id,status:'skipped',reason:'Existing fare records; no fares overwritten or added.'});continue;}
+   for(const [cents,label] of fares){
+    const inserted=await client.query(`INSERT INTO provider_fares(provider_id,amount_cents,currency,fare_label,source_url,observed_on,effective_at,verified,moderation_status) VALUES($1,$2,'USD',$3,$4,'2026-12-27',NULL,false,'pending') RETURNING id`,[id,cents,label,url]);
+    await audit(client,'create','fare',inserted.rows[0].id,{provider_id:id,source:'published_fare_batch_2026-12-27',observed_on:'2026-12-27'});
+   }
+   results.push({name,id,status:'loaded',count:fares.length});
+  }
+  await client.query('COMMIT');res.json({results,note:'New fare records are pending and unverified; no expiry was invented.'});
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});next(e);}finally{client.release();}
+});
 app.post('/api/owner/providers/fill-known-locations',requireDb,requireAdmin,async(req,res,next)=>{
  const client=await pool.connect();
  try{

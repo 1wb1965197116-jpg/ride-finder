@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS provider_fares (
  moderation_note TEXT, verified_at TIMESTAMPTZ,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS observed_on DATE;
+ALTER TABLE provider_fares ALTER COLUMN effective_at DROP NOT NULL;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS min_passengers INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS vehicle_class TEXT;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS luggage_capacity INTEGER;

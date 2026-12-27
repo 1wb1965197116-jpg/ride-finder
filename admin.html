@@ -81,6 +81,10 @@
     <p>Fills city and state for 13 specified provider IDs only when both are empty. Existing values are never overwritten.</p>
     <button id="fillKnownLocations" type="button">Fill the 13 known locations</button>
     <div id="fillKnownStatus" class="status" role="status" aria-live="polite">Not submitted.</div>
+    <h2>Load published rates</h2>
+    <p>Loads the supplied rates observed December 27, 2026 for exact, unique provider names. Skips ambiguous names and providers with existing fares. New fare entries are pending and unverified, with no expiry assigned; they will not show publicly yet.</p>
+    <button id="loadPublishedFares" type="button">Load published rates</button>
+    <div id="publishedFaresStatus" class="status" role="status" aria-live="polite">Not submitted.</div>
     <h2>Import nationwide provider listings</h2>
     <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Add country_code (default US), state_code, city, and postal_code to make nationwide filtering precise. Imports are limited to 100 records. When more than one record shares a name and country, the row is skipped for inventory review, even if locations differ. Otherwise matching city or state updates the record; conflicting locations are separate. A unique existing name with no city or state can be updated when the new row supplies a location. Unclear matches are skipped. Omitted or empty fields are kept. New records enter pending moderation and possible duplicates are flagged.</p>
     <label for="bulkProviders">Provider records (JSON)</label>
@@ -281,6 +285,16 @@
   el('forgetToken').addEventListener('click',()=>{
     try { localStorage.removeItem(tokenKey); localStorage.removeItem(legacyKey); lockOwner('Saved access removed. Set up a PIN and token again.'); }
     catch { lockOwner('Could not remove saved access. Clear this site’s browser data.'); }
+  });
+  el('loadPublishedFares').addEventListener('click',async()=>{
+    const button=el('loadPublishedFares');if(button.disabled)return;button.disabled=true;
+    message('publishedFaresStatus','Loading rates…');
+    try{
+      const result=await api('/api/owner/providers/load-published-fares',{method:'POST',body:'{}'});
+      if(!Array.isArray(result.results))throw Error('Unexpected server response');
+      message('publishedFaresStatus',result.results.map(r=>r.name+(r.id?' ['+r.id+']':'')+': '+(r.status==='loaded'?'Loaded '+r.count+' pending fare records':r.reason)).join('\n')+'\n'+result.note);
+    }catch(e){message('publishedFaresStatus',e.status===401?'Owner access rejected. Unlock and try again.':'Result unknown: '+e.message+'. Check fare records before retrying.');}
+    finally{button.disabled=false;}
   });
   el('fillKnownLocations').addEventListener('click',async()=>{
     const button=el('fillKnownLocations'); if(button.disabled)return;button.disabled=true;

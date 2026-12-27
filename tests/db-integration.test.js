@@ -57,6 +57,18 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     const again=await (await fetch(fillUrl,{method:'POST',headers,body:'{}'})).json();assert.equal(again.results[0].status,'skipped');
     await pool.query('TRUNCATE provider_directory_checks, provider_fares, providers, admin_audit_log RESTART IDENTITY CASCADE');
 
+    // Batch loads only unique exact-name providers with no existing fares, once only.
+    const seed=await pool.query("INSERT INTO providers(name,category,service_area,country_code,moderation_status,active,verified) VALUES ('North Lake Tahoe Express','shuttle','test','US','approved',true,false),('Bell Limousine','limousine','test','US','approved',true,true),('Bell Limousine','limousine','other','US','pending',false,false),('Crown Cab','taxi','test','US','approved',true,true) RETURNING id,name");
+    const crown=seed.rows.find(x=>x.name==='Crown Cab');await pool.query("INSERT INTO provider_fares(provider_id,amount_cents,fare_label) VALUES($1,123,'Existing fare')",[crown.id]);
+    const faresUrl=`${base}/api/owner/providers/load-published-fares`;
+    assert.equal((await fetch(faresUrl,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
+    const loaded=await (await fetch(faresUrl,{method:'POST',headers,body:'{}'})).json();
+    assert.equal(loaded.results.length,38);const tahoeResult=loaded.results.find(x=>x.name==='North Lake Tahoe Express');assert.equal(tahoeResult.status,'loaded');assert.equal(tahoeResult.count,2);
+    assert.match(loaded.results.find(x=>x.name==='Bell Limousine').reason,/Multiple exact/);assert.match(loaded.results.find(x=>x.name==='Crown Cab').reason,/Existing fare/);assert.match(loaded.results.find(x=>x.name==='GO Airlink NYC').reason,/No exact/);
+    const saved=await pool.query('SELECT * FROM provider_fares WHERE provider_id=$1 ORDER BY amount_cents',[tahoeResult.id]);assert.equal(saved.rows.length,2);assert.equal(saved.rows[0].amount_cents,6500);assert.equal(saved.rows[1].amount_cents,8500);assert.equal(saved.rows[0].currency,'USD');assert.equal(saved.rows[0].verified,false);assert.equal(saved.rows[0].moderation_status,'pending');assert.equal(saved.rows[0].effective_at,null);assert.equal(saved.rows[0].expires_at,null);assert.equal(saved.rows[0].observed_on.toISOString().slice(0,10),'2026-12-27');assert.match(saved.rows[0].source_url,/NLTE_Flyer/);
+    const againFare=await (await fetch(faresUrl,{method:'POST',headers,body:'{}'})).json();assert.match(againFare.results.find(x=>x.name==='North Lake Tahoe Express').reason,/Existing fare/);assert.equal((await pool.query('SELECT count(*)::int n FROM provider_fares WHERE provider_id=$1',[tahoeResult.id])).rows[0].n,2);
+    await pool.query('TRUNCATE provider_directory_checks, provider_fares, providers, admin_audit_log RESTART IDENTITY CASCADE');
+
     const created = await fetch(`${base}/api/owner/providers`, {
       method: 'POST', headers,
       body: JSON.stringify({
