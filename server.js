@@ -416,12 +416,16 @@ app.post('/api/owner/providers/:id/fares',requireDb,requireAdmin,async(req,res,n
   if(vehicle==='wheelchair_accessible'&&wheelchairSpaces===null)return res.status(400).json({error:'Enter the confirmed number of wheelchair spaces for an accessible vehicle.'});
   if(req.body.source_url&&!source)return res.status(400).json({error:'Source URL must be HTTP or HTTPS.'});
   if(!source)return res.status(400).json({error:'A source URL is required for every fare record.'});
+  const effectiveDateText=typeof req.body.effective_at==='string'?req.body.effective_at:'';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDateText))return res.status(400).json({error:'Choose a valid fare effective date using the calendar.'});
+  const effectiveAt=new Date(effectiveDateText+'T00:00:00.000Z');
+  if(!Number.isFinite(effectiveAt.getTime())||effectiveAt.toISOString().slice(0,10)!==effectiveDateText||effectiveAt>new Date())return res.status(400).json({error:'Fare effective date must be a valid date that is not in the future.'});
   const expiry=req.body.expires_at?new Date(req.body.expires_at):null;
   if(!expiry||!Number.isFinite(expiry.getTime())||expiry<=new Date())return res.status(400).json({error:'A valid future expiry date/time is required for every fare.'});
   if(expiry>new Date(Date.now()+30*86400000))return res.status(400).json({error:'Fare expiry cannot be more than 30 days away. Refresh the source regularly.'});
-  const r=await pool.query(`INSERT INTO provider_fares(provider_id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,wheelchair_spaces,boarding_method,airport_fee_status,airport_fee_cents,parking_fee_status,parking_fee_cents,toll_fee_status,toll_fee_cents,meet_greet_status,flight_tracking_status,pickup_area,destination_area,source_url,expires_at,verified,moderation_status)
-   SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,'pending' FROM providers WHERE id=$1 RETURNING *`,
-   [req.params.id,amount,currency,label,capacity,minPassengers,vehicle,luggage,wheelchairSpaces,boardingMethod,airportFeeStatus,airportFee,parkingFeeStatus,parkingFee,tollFeeStatus,tollFee,meetGreetStatus,flightTrackingStatus,clean(req.body.pickup_area,120)||null,clean(req.body.destination_area,120)||null,source,expiry,req.body.verified===true]);
+  const r=await pool.query(`INSERT INTO provider_fares(provider_id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,wheelchair_spaces,boarding_method,airport_fee_status,airport_fee_cents,parking_fee_status,parking_fee_cents,toll_fee_status,toll_fee_cents,meet_greet_status,flight_tracking_status,pickup_area,destination_area,source_url,effective_at,expires_at,verified,moderation_status)
+   SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'pending' FROM providers WHERE id=$1 RETURNING *`,
+   [req.params.id,amount,currency,label,capacity,minPassengers,vehicle,luggage,wheelchairSpaces,boardingMethod,airportFeeStatus,airportFee,parkingFeeStatus,parkingFee,tollFeeStatus,tollFee,meetGreetStatus,flightTrackingStatus,clean(req.body.pickup_area,120)||null,clean(req.body.destination_area,120)||null,source,effectiveAt,expiry,req.body.verified===true]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
   await audit(pool,'create','fare',r.rows[0].id,{provider_id:req.params.id,moderation_status:'pending'});
   res.status(201).json({fare:r.rows[0],note:'Fare history is append-only. New fares start pending moderation and are not public until approved.'});
