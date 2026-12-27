@@ -90,7 +90,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
       AND (destination_area IS NULL OR $4::text IS NOT NULL AND destination_area ILIKE '%'||$4||'%')
     ORDER BY amount_cents ASC LIMIT 1
    ) f ON TRUE
-   WHERE p.active=TRUE AND p.moderation_status='approved' AND p.duplicate_review_status='clear'
+   WHERE p.active=TRUE AND p.moderation_status='approved' AND p.duplicate_review_status='clear' AND p.directory_check_status IN ('not_checked','reachable')
      AND ($1::text IS NULL OR p.service_area ILIKE '%'||$1||'%')
      AND ($2::text IS NULL OR p.category=$2)
    ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
@@ -110,8 +110,21 @@ app.get('/api/owner/review-queue',requireDb,requireAdmin,async(req,res,next)=>{
    pool.query("SELECT p.id,p.name,p.category,p.service_area,p.suspected_duplicate_of,q.name AS matched_name FROM providers p LEFT JOIN providers q ON q.id=p.suspected_duplicate_of WHERE p.duplicate_review_status='needs_review' ORDER BY p.created_at ASC LIMIT 250"),
    pool.query("SELECT f.id,f.provider_id,p.name AS provider_name,f.fare_label,f.source_url,f.expires_at,f.effective_at,CASE WHEN f.source_url IS NULL THEN 'missing_source' WHEN f.expires_at IS NULL THEN 'missing_expiry' WHEN f.expires_at<=NOW() THEN 'expired' WHEN f.effective_at<NOW()-INTERVAL '30 days' THEN 'stale' WHEN f.expires_at>NOW()+INTERVAL '30 days' THEN 'expiry_too_far' END AS issue FROM provider_fares f JOIN providers p ON p.id=f.provider_id WHERE f.moderation_status='approved' AND f.verified=TRUE AND (f.source_url IS NULL OR f.expires_at IS NULL OR f.expires_at<=NOW() OR f.effective_at<NOW()-INTERVAL '30 days' OR f.expires_at>NOW()+INTERVAL '30 days') ORDER BY f.created_at ASC LIMIT 250")
   ]);
+  const directoryDue=await pool.query("SELECT id,name,category,service_area,phone,website,booking_url,directory_source_url,directory_check_status,last_directory_checked_at,next_directory_check_at FROM providers WHERE moderation_status='approved' AND active=TRUE AND (directory_check_status IN ('not_checked','changed','unreachable','needs_manual_review') OR next_directory_check_at IS NULL OR next_directory_check_at<=NOW()) ORDER BY next_directory_check_at ASC NULLS FIRST LIMIT 250");
   const reviewDue=await pool.query("SELECT id,name,service_area,last_reviewed_at,next_review_at FROM providers WHERE moderation_status='approved' AND active=TRUE AND next_review_at IS NOT NULL AND next_review_at<=NOW()+INTERVAL '14 days' ORDER BY next_review_at ASC LIMIT 250");
-  res.json({pending_providers:providers.rows,pending_fares:fares.rows,expiring_fares:expiring.rows,provider_reviews_due:reviewDue.rows,possible_duplicates:duplicates.rows,fare_quality_issues:quality.rows,warning_windows:{fare_freshness_days:30,fare_expiry_days:30,provider_review_days:14}});
+  res.json({pending_providers:providers.rows,pending_fares:fares.rows,expiring_fares:expiring.rows,provider_reviews_due:reviewDue.rows,directory_refresh_due:directoryDue.rows,possible_duplicates:duplicates.rows,fare_quality_issues:quality.rows,warning_windows:{fare_freshness_days:30,fare_expiry_days:30,provider_review_days:14}});
+ }catch(e){next(e);}
+});
+app.patch('/api/owner/providers/:id/directory-check',requireDb,requireAdmin,async(req,res,next)=>{
+ try{
+  const status=clean(req.body.status,30),note=clean(req.body.note,1000);
+  if(!['reachable','changed','unreachable','needs_manual_review'].includes(status))return res.status(400).json({error:'Choose reachable, changed, unreachable, or needs_manual_review.'});
+  if(status!=='reachable'&&!note)return res.status(400).json({error:'Add a note describing the issue or what needs manual review.'});
+  const days=status==='reachable'?30:status==='needs_manual_review'?7:0;
+  const r=await pool.query(`UPDATE providers SET directory_check_status=$1,last_directory_checked_at=NOW(),next_directory_check_at=CASE WHEN $1='reachable' THEN NOW()+INTERVAL '30 days' WHEN $1='needs_manual_review' THEN NOW()+INTERVAL '7 days' ELSE NULL END,directory_check_note=$2,moderation_status=CASE WHEN $1 IN ('changed','unreachable') THEN 'suspended' ELSE moderation_status END,active=CASE WHEN $1 IN ('changed','unreachable') THEN FALSE ELSE active END,verified=CASE WHEN $1 IN ('changed','unreachable') THEN FALSE ELSE verified END,updated_at=NOW() WHERE id=$3 RETURNING *`,[status,note||null,req.params.id]);
+  if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
+  await audit(pool,'directory_check','provider',req.params.id,{status,note,next_check_days:days});
+  res.json({provider:r.rows[0],note:status==='reachable'?'Check recorded. Provider approval state was not changed; next check is due in 30 days.':status==='needs_manual_review'?'Manual review recorded; next check is due in 7 days.':'Provider suspended and removed from public search until reviewed and approved again.'});
  }catch(e){next(e);}
 });
 app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
