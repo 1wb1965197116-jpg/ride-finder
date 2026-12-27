@@ -141,3 +141,12 @@ Public fare results are ranked by trip fit before price. The comparison checks:
 A fare with missing capacity, luggage, vehicle-class, or route information is returned with a `comparability_status` that identifies the missing detail. It remains visible when otherwise eligible, but it is ranked after fully comparable fares. A general rate is labeled separately from a route-specific fare; it is not represented as a confirmed quote for the requested trip.
 
 The public directory still displays only approved providers and approved, verified, current USD fares. Live Uber/Lyft estimates are not claimed by this comparison. The user must confirm the final fare, vehicle and availability with the provider.
+
+## Group-trip comparison
+
+- The trip screen can compare one suitable vehicle against combinations of up to four different provider listings.
+- It shows combined verified USD fare and cost per passenger, plus total published passenger and large-bag capacity.
+- Multi-vehicle options are only built from fares that have confirmed seat capacity, the requested luggage capacity, and route-specific coverage when pickup or destination is entered.
+- Unknown prices and unconfirmed capacities are excluded from the group total rather than treated as zero or assumed to fit.
+- The comparison uses distinct provider listings and does not assume a provider can supply multiple vehicles. Users must confirm that each provider can accept the same trip, coordinate pickup times, and honor the published fare.
+- The result is a comparison of eligible published fares, not a live quote or availability guarantee.
