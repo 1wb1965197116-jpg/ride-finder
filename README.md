@@ -93,3 +93,13 @@ Run the full updated `schema.sql` against the PostgreSQL database before startin
 - Provider approval requires a directory source URL and explicit owner verification. The source URL is evidence for manual review, not proof of current operation; the system does not scrape directories or claim to have live-checked a website.
 - The admin page includes a JSON import box. Use only real listings and review phone, service area, accessible-transport claims, and booking details before approval.
 - Apply the updated `schema.sql` before running the updated service. Deployment remains deferred.
+
+
+## Nationwide directory refresh and re-verification
+- Each provider record tracks directory-check status, last check time, next due date, and owner notes.
+- The owner dashboard shows approved listings that have never been checked or are due for refresh. Open the source, website, and booking page, and inspect the published phone/contact information before recording a result.
+- The owner can record: reachable (next check in 30 days), changed (suspend), unreachable (suspend), or needs manual review (next check in 7 days).
+- Changed or unreachable records are automatically suspended, deactivated, and unverified, so they disappear from public results until the owner separately resolves and re-approves them.
+- A reachable check does not automatically approve or re-activate a provider. It records the owner check only.
+- This release does not run background web crawlers or claim to verify business status automatically. The refresh queue is ready for operational use after deployment, but the owner currently records checks manually. A working website is not proof that rides are available.
+- Apply the updated full `schema.sql` before starting the service. No Render deployment or hosted database has been created.
