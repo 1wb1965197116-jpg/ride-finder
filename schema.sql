@@ -44,6 +44,14 @@ CREATE TABLE IF NOT EXISTS provider_fares (
  luggage_capacity INTEGER CHECK(luggage_capacity IS NULL OR luggage_capacity>=0),
  wheelchair_spaces INTEGER CHECK(wheelchair_spaces IS NULL OR wheelchair_spaces BETWEEN 0 AND 8),
  boarding_method TEXT CHECK(boarding_method IS NULL OR boarding_method IN ('ramp','lift','not_specified')),
+ airport_fee_status TEXT NOT NULL DEFAULT 'unknown' CHECK(airport_fee_status IN ('included','excluded','not_applicable','unknown')),
+ airport_fee_cents INTEGER CHECK(airport_fee_cents IS NULL OR airport_fee_cents>=0),
+ parking_fee_status TEXT NOT NULL DEFAULT 'unknown' CHECK(parking_fee_status IN ('included','excluded','not_applicable','unknown')),
+ parking_fee_cents INTEGER CHECK(parking_fee_cents IS NULL OR parking_fee_cents>=0),
+ toll_fee_status TEXT NOT NULL DEFAULT 'unknown' CHECK(toll_fee_status IN ('included','excluded','not_applicable','unknown')),
+ toll_fee_cents INTEGER CHECK(toll_fee_cents IS NULL OR toll_fee_cents>=0),
+ meet_greet_status TEXT NOT NULL DEFAULT 'unknown' CHECK(meet_greet_status IN ('yes','no','unknown')),
+ flight_tracking_status TEXT NOT NULL DEFAULT 'unknown' CHECK(flight_tracking_status IN ('yes','no','unknown')),
  pickup_area TEXT, destination_area TEXT, source_url TEXT,
  effective_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expires_at TIMESTAMPTZ,
  verified BOOLEAN NOT NULL DEFAULT FALSE,
@@ -56,6 +64,14 @@ ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS vehicle_class TEXT;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS luggage_capacity INTEGER;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS wheelchair_spaces INTEGER;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS boarding_method TEXT;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS airport_fee_status TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS airport_fee_cents INTEGER;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS parking_fee_status TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS parking_fee_cents INTEGER;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS toll_fee_status TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS toll_fee_cents INTEGER;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS meet_greet_status TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS flight_tracking_status TEXT NOT NULL DEFAULT 'unknown';
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'pending';
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS moderation_note TEXT;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
