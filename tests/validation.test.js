@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness } from '../server.js';
+import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, validDirectoryCheckStatus } from '../server.js';
 
 test('normalizes a valid provider record', () => {
   const provider = normalizeProvider({
@@ -43,4 +43,4 @@ test('accepts and normalizes a directory source URL',()=>{const p=normalizeProvi
 test('rejects unsafe directory source URL',()=>{assert.throws(()=>normalizeProvider({name:'Source Taxi',category:'taxi',service_area:'NJ',directory_source_url:'javascript:alert(1)'}));});
 
 
-test('directory check workflow accepts only the four reviewed outcomes',()=>{const allowed=['reachable','changed','unreachable','needs_manual_review'];assert.equal(new Set(allowed).size,4);assert.ok(!allowed.includes('closed')&&!allowed.includes('unknown'));});
+test('directory check workflow accepts only the four reviewed outcomes',()=>{for(const status of ['reachable','changed','unreachable','needs_manual_review'])assert.equal(validDirectoryCheckStatus(status),true);for(const status of ['closed','unknown','approved',''])assert.equal(validDirectoryCheckStatus(status),false);});
