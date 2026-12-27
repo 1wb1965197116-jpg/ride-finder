@@ -24,10 +24,10 @@
 <main>
   <section class="panel">
     <h2>Owner access</h2>
-    <p>Enter your owner token once on this browser. It is saved on this device so you can reconnect automatically. Anyone with access to this browser or its site data may be able to use it. Use a trusted device.</p>
-    <label for="token">Owner access token</label>
-    <input id="token" type="password" autocomplete="off" placeholder="Paste owner token">
-    <button id="connect">Connect securely</button><button id="forgetToken" class="secondary" type="button">Sign out and forget token</button>
+    <p>Connect with your owner token first, then choose a six-digit PIN. Your token is encrypted in this browser. Use a trusted device: someone with access to the saved data could try to guess the PIN.</p>
+    <div id="setupAccess"><div id="tokenStep"><label for="token">Owner access token</label><input id="token" type="password" autocomplete="off"><button id="connect" type="button">Connect owner token</button></div><div id="pinStep" class="hidden"><label for="setupPin">Choose a six-digit PIN</label><input id="setupPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><label for="confirmPin">Enter PIN again</label><input id="confirmPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button id="savePin" type="button">Save PIN and open admin</button></div></div>
+    <div id="unlockAccess" class="hidden"><label for="unlockPin">Enter your PIN</label><input id="unlockPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button id="unlock" type="button">Unlock owner access</button></div>
+    <button id="lockOwner" class="secondary hidden" type="button">Lock owner access</button><button id="forgetToken" class="secondary" type="button">Forget saved access</button>
     <div id="authStatus" class="status" role="status" aria-live="polite">Not connected.</div>
   </section>
 
@@ -144,17 +144,11 @@
     </form>
     <div id="fareStatus" class="status" role="status" aria-live="polite">No fare submitted.</div>
   </section>
-  <p class="muted">The owner token is saved only in this browser on this device. To remove it, tap Sign out and forget token. Never share your token.</p>
+  <p class="muted">The token is encrypted in this browser. Lock when finished. If you forget your PIN, tap Forget saved access and set up again with your owner token. Never share your PIN or token.</p>
 </main>
 <script>
 (() => {
   let ownerToken = '';
-  const tokenKey = 'rideFinderOwnerToken';
-  let connectionAttempt = 0;
-  const panels = ['providerPanel','reviewPanel','auditPanel','directoryPanel','importPanel','farePanel'];
-  function readSavedToken() { try { return localStorage.getItem(tokenKey) || ''; } catch { return ''; } }
-  function saveToken(token) { try { localStorage.setItem(tokenKey, token); return true; } catch { return false; } }
-  function forgetToken() { try { localStorage.removeItem(tokenKey); return true; } catch { return false; } }
   let currentProviderId = '';
   let providerCards = [];
   let providerPage = 1;
@@ -171,45 +165,105 @@
     if (!response.ok) { const error = new Error(body.error || 'Request failed (' + response.status + ').'); error.status = response.status; throw error; }
     return body;
   }
-  async function connectOwner(token, restoring = false) {
-    if (!token) { message('authStatus', 'Enter the owner token first.'); return; }
-    const attempt = ++connectionAttempt;
-    ownerToken = token;
-    el('connect').disabled = true;
-    message('authStatus', restoring ? 'Reconnecting...' : 'Connecting...');
-    try {
-      const healthResponse = await fetch('/api/health');
-      const health = await healthResponse.json();
-      if (attempt !== connectionAttempt) return;
-      if (!healthResponse.ok || !health.databaseConfigured) throw new Error('Server or database is not ready yet.');
-      await api('/api/owner/session');
-      if (attempt !== connectionAttempt) return;
-      const remembered = saveToken(token);
-      el('token').value = '';
-      panels.slice(0,5).forEach(id => el(id).classList.remove('hidden'));
-      message('authStatus', remembered ? 'Connected. This browser will reconnect automatically.' : 'Connected, but this browser could not save the token. You may need to enter it again.');
-      el('loadReviewQueue').click();
-      loadDirectoryQueue();
-    } catch (error) {
-      if (attempt !== connectionAttempt) return;
-      ownerToken = '';
-      panels.forEach(id => el(id).classList.add('hidden'));
-      if (error.status === 401) {
-        const removed = forgetToken();
-        message('authStatus', removed ? 'Access denied. Enter the current owner token and connect again.' : 'Access denied. This browser could not clear the saved token; clear site data and try again.');
-      } else message('authStatus', 'Could not connect. ' + error.message + (restoring ? ' Your saved token was kept; try again when the service is ready.' : ''));
-    } finally { if (attempt === connectionAttempt) el('connect').disabled = false; }
+  const tokenKey = 'rideFinderOwnerVaultV1';
+  const legacyKey = 'rideFinderOwnerToken';
+  let connectionAttempt = 0;
+  const panels = ['providerPanel','reviewPanel','auditPanel','directoryPanel','importPanel','farePanel'];
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const bytesTo64 = bytes => btoa(String.fromCharCode(...bytes));
+  const from64 = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
+  function readVault() { try { return localStorage.getItem(tokenKey) || ''; } catch { return ''; } }
+  async function deriveKey(pin, salt) {
+    const material = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000}, material, {name:'AES-GCM',length:256}, false, ['encrypt','decrypt']);
   }
-  el('connect').addEventListener('click', () => connectOwner(el('token').value.trim() || readSavedToken()));
-  el('forgetToken').addEventListener('click', () => {
+  async function seal(token, pin) {
+    const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+    const key=await deriveKey(pin,salt);
+    const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(token));
+    return JSON.stringify({version:1,salt:bytesTo64(salt),iv:bytesTo64(iv),ciphertext:bytesTo64(new Uint8Array(ciphertext))});
+  }
+  async function unseal(vault, pin) {
+    const data=JSON.parse(vault);
+    if(data.version!==1) throw Error('Unsupported vault');
+    const key=await deriveKey(pin,from64(data.salt));
+    return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(data.iv)},key,from64(data.ciphertext)));
+  }
+  function lockOwner(status) {
     ++connectionAttempt;
-    ownerToken = '';
-    currentProviderId = '';
-    el('token').value = '';
-    el('connect').disabled = false;
+    ownerToken=''; currentProviderId='';
+    ['token','setupPin','confirmPin','unlockPin'].forEach(id => el(id).value='');
+    el('setupAccess').classList.toggle('hidden', !!readVault());
+    el('unlockAccess').classList.toggle('hidden', !readVault());
+    el('lockOwner').classList.add('hidden');
+    el('tokenStep').classList.remove('hidden'); el('pinStep').classList.add('hidden');
     panels.forEach(id => el(id).classList.add('hidden'));
-    const removed = forgetToken();
-    message('authStatus', removed ? 'Signed out. The saved token was removed from this browser.' : 'Signed out, but this browser could not remove the saved token. Clear this site’s browser data.');
+    el('connect').disabled=false; el('unlock').disabled=false; el('savePin').disabled=false;
+    message('authStatus',status || 'Locked. Enter your PIN to open owner access.');
+  }
+  async function connectOwner(token, attempt) {
+    const healthResponse=await fetch('/api/health');
+    const health=await healthResponse.json();
+    if(attempt!==connectionAttempt) return false;
+    if(!healthResponse.ok || !health.databaseConfigured) throw Error('Server or database is not ready yet.');
+    ownerToken=token;
+    try { await api('/api/owner/session'); } catch(error) { if(attempt===connectionAttempt) ownerToken=''; throw error; }
+    return attempt===connectionAttempt;
+  }
+  function showConnected() {
+    el('setupAccess').classList.add('hidden'); el('unlockAccess').classList.add('hidden');
+    el('lockOwner').classList.remove('hidden');
+    panels.slice(0,5).forEach(id=>el(id).classList.remove('hidden'));
+    message('authStatus','Unlocked and connected.');
+    el('loadReviewQueue').click(); loadDirectoryQueue();
+  }
+  el('connect').addEventListener('click', async () => {
+    const token=el('token').value.trim();
+    if(!token) { message('authStatus','Enter the owner token.'); return; }
+    const attempt=++connectionAttempt; el('connect').disabled=true; message('authStatus','Connecting...');
+    try {
+      if(!await connectOwner(token,attempt)) return;
+      el('token').value=''; el('tokenStep').classList.add('hidden'); el('pinStep').classList.remove('hidden');
+      message('authStatus','Connected. Choose your six-digit PIN to save access.');
+    } catch(error) {
+      if(attempt!==connectionAttempt) return;
+      ownerToken=''; message('authStatus',error.status===401 ? 'Access denied. Check the owner token and try again.' : 'Could not connect. Check service availability and try again.');
+    } finally { if(attempt===connectionAttempt) el('connect').disabled=false; }
+  });
+  el('savePin').addEventListener('click', async () => {
+    const pin=el('setupPin').value, confirmPin=el('confirmPin').value, token=ownerToken;
+    if(!/^\d{6}$/.test(pin)) { message('authStatus','Choose exactly 6 numeric digits.'); return; }
+    if(pin!==confirmPin) { message('authStatus','PINs do not match.'); return; }
+    if(!token) { lockOwner('Connect the owner token first.'); return; }
+    if(!crypto.subtle) { message('authStatus','Secure PIN storage is not supported in this browser.'); return; }
+    const attempt=++connectionAttempt; el('savePin').disabled=true;
+    try {
+      const vault=await seal(token,pin);
+      if(attempt!==connectionAttempt) return;
+      localStorage.setItem(tokenKey,vault);
+      el('setupPin').value=''; el('confirmPin').value=''; showConnected();
+    } catch { if(attempt===connectionAttempt) message('authStatus','Could not save encrypted access. Check browser storage and try again.'); }
+    finally { if(attempt===connectionAttempt) el('savePin').disabled=false; }
+  });
+  el('unlock').addEventListener('click', async () => {
+    const vault=readVault(), pin=el('unlockPin').value;
+    if(!vault || !/^\d{6}$/.test(pin)) { message('authStatus','Enter your six-digit PIN to unlock.'); return; }
+    const attempt=++connectionAttempt; el('unlock').disabled=true; message('authStatus','Unlocking...');
+    try {
+      let token;
+      try { token=await unseal(vault,pin); } catch { throw Error('PIN not accepted or saved data is damaged.'); }
+      if(attempt!==connectionAttempt || !await connectOwner(token,attempt)) return;
+      el('unlockPin').value=''; showConnected();
+    } catch(error) {
+      if(attempt!==connectionAttempt) return;
+      ownerToken=''; el('unlockPin').value='';
+      message('authStatus',error.status===401 ? 'The saved owner token was rejected. Forget it and set up again with the current token.' : error.message);
+    } finally { if(attempt===connectionAttempt) el('unlock').disabled=false; }
+  });
+  el('lockOwner').addEventListener('click',()=>lockOwner());
+  el('forgetToken').addEventListener('click',()=>{
+    try { localStorage.removeItem(tokenKey); localStorage.removeItem(legacyKey); lockOwner('Saved access removed. Set up a PIN and token again.'); }
+    catch { lockOwner('Could not remove saved access. Clear this site’s browser data.'); }
   });
   el('importProviders').addEventListener('click',async()=>{
     try{
@@ -461,8 +515,8 @@
       message('fareStatus', 'Fare saved. It is pending moderation and will not appear publicly until approved.');
     } catch (error) { message('fareStatus', error.message); }
   });
-  const savedToken = readSavedToken();
-  if (savedToken) connectOwner(savedToken, true);
+  try { localStorage.removeItem(legacyKey); } catch {}
+  lockOwner(readVault() ? 'Locked. Enter your PIN to open owner access.' : 'Set up your PIN and owner token on this device.');
 })();
 </script>
 </body>
