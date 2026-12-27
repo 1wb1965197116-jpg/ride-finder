@@ -113,3 +113,10 @@ Run the full updated `schema.sql` against the PostgreSQL database before startin
 - A daily GitHub Actions workflow is prepared. It skips safely until the repository secret `DATABASE_URL` exists. After the database is provisioned, apply the full updated `schema.sql`, add `DATABASE_URL` (and `DATABASE_SSL=true` if required) as repository Actions secrets, and verify a manual workflow run before relying on the daily schedule.
 - This monitor has not yet run against a live directory because the hosted database is not provisioned. Render deployment remains deferred.
 
+## Structured nationwide provider locations
+- Provider records now store country code, US state code, city, and ZIP/postal code in separate fields, in addition to the human-readable service area.
+- The owner provider form accepts these fields. Bulk JSON imports can include `country_code`, `state_code`, `city`, and `postal_code`; country defaults to `US`.
+- Public directory search supports optional `state`, `city`, `postal_code`, and `country` filters. The mobile trip screen includes a US state filter and transportation category filter.
+- Run the full updated `schema.sql` before using this release. Existing provider rows receive the default country code `US`; state, city, and postal code remain blank until the owner updates them. No geographic values are guessed from the old free-text service area.
+- State and location fields improve filtering but do not establish that a provider serves every ZIP code in a state. The provider's service area still requires owner verification.
+
