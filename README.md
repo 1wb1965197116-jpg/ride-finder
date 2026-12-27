@@ -179,3 +179,10 @@ The public directory still displays only approved providers and approved, verifi
 - A trip can request up to four wheelchair spaces. The public search excludes fares without enough confirmed spaces or a confirmed ramp/lift when this requirement is set.
 - These fields are provider-supplied and owner-reviewed; they do not establish vehicle dimensions, wheelchair securement, transfer assistance, driver training, or current vehicle availability. Confirm those details with the provider.
 - Apply the updated idempotent `schema.sql` migration to the existing database before relying on the new fields.
+
+## Ride Finder AI web research
+- The trip page includes a Ride Finder AI chat panel. It uses the OpenAI Responses API with the hosted web-search tool to research current provider pages and published fares, then displays source links and the check time.
+- Configure `OPENAI_API_KEY` as a secret environment variable on the existing Render web service. Never put the key in GitHub, browser JavaScript, or a committed file. Optional `OPENAI_MODEL` defaults to `gpt-6.3-astra`.
+- OpenAI API usage is billed separately from ChatGPT subscriptions and may incur API charges. The AI status endpoint reports whether the server key is configured without exposing it.
+- Web search can find current published prices, but it does not create a live Uber/Lyft fare quote, verify a seat, or confirm a booking. The AI must label direct provider quotes, published prices, third-party listings, estimates, and missing prices separately. Live provider quotes require authorized provider APIs or booking integrations.
+- The AI research endpoint is rate-limited and calls OpenAI only from the server. It does not expose API credentials to the browser.
