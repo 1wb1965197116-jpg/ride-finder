@@ -52,7 +52,7 @@ function airportFareCost(fare) {
  let total=Number(fare.amount_cents);
  if(!Number.isSafeInteger(total)||total<0)return null;
  for(const [s,a] of [['airport_fee_status','airport_fee_cents'],['parking_fee_status','parking_fee_cents'],['toll_fee_status','toll_fee_cents']]){
-  if(fare[s]==='excluded'){if(!Number.isSafeInteger(Number(fare[a]))||Number(fare[a])<0)return null;total+=Number(fare[a]);}
+  if(fare[s]==='excluded'){if(fare[a]===null||fare[a]===undefined||!Number.isSafeInteger(Number(fare[a]))||Number(fare[a])<0)return null;total+=Number(fare[a]);}
  }
  return Number.isSafeInteger(total)?total:null;
 }
