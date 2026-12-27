@@ -173,7 +173,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
      AND ($10::text IS NULL OR p.city ILIKE '%'||$10||'%')
      AND ($11::text IS NULL OR p.postal_code ILIKE '%'||$11||'%')
    ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
-            CASE WHEN f.amount_cents IS NOT NULL AND f.passenger_capacity IS NOT NULL AND ($6::int=0 OR f.luggage_capacity IS NOT NULL) AND ($7::text IS NULL OR f.vehicle_class IS NOT NULL) AND (($3::text IS NULL AND $4::text IS NULL) OR (f.pickup_area IS NOT NULL AND f.destination_area IS NOT NULL)) THEN 0 ELSE 1 END,
+            CASE WHEN f.amount_cents IS NOT NULL AND f.passenger_capacity IS NOT NULL AND f.passenger_capacity >= $5 AND ($6::int=0 OR (f.luggage_capacity IS NOT NULL AND f.luggage_capacity >= $6)) AND ($7::text IS NULL OR f.vehicle_class IS NOT NULL) AND (($3::text IS NULL AND $4::text IS NULL) OR (f.pickup_area IS NOT NULL AND f.destination_area IS NOT NULL)) THEN 0 ELSE 1 END,
             f.amount_cents ASC,p.name ASC LIMIT 200`,
    [area||null,categories.has(category)?category:null,pickup||null,destination||null,passengers,bags,vehicleClasses.has(vehicle)?vehicle:null,country,state||null,city||null,postal||null,groupOptions]);
   res.json({providers:r.rows,note:'Verified fares are ranked by fit before price. A fare with unknown passenger, luggage, vehicle-size, or route details is shown as unconfirmed and ranked after fully comparable fares. General rates are not presented as route-specific quotes.'});
