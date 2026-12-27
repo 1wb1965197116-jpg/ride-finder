@@ -160,6 +160,14 @@ app.get('/api/owner/providers/:id/directory-history',requireDb,requireAdmin,asyn
 });
 app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
  try {
+  const pageRaw=Number.parseInt(req.query.page,10),limitRaw=Number.parseInt(req.query.limit,10);
+  const page=Number.isInteger(pageRaw)&&pageRaw>0?Math.min(pageRaw,1000000):1;
+  const limit=Number.isInteger(limitRaw)?Math.max(10,Math.min(limitRaw,100)):50;
+  const status=clean(req.query.status,20)||null;
+  if(status&&!['pending','approved','rejected','suspended'].includes(status))return res.status(400).json({error:'Invalid provider status filter.'});
+  const search=clean(req.query.q,120)||null;
+  const pattern=search?'%'+search.replace(/[\\%_]/g,'\\app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
+ try {
   const r=await pool.query(`SELECT p.*, f.id AS latest_fare_id,f.amount_cents AS latest_fare_amount_cents,
     f.currency AS latest_fare_currency,f.fare_label AS latest_fare_label,
     f.verified AS latest_fare_verified,f.moderation_status AS latest_fare_status,f.created_at AS latest_fare_created_at
@@ -167,6 +175,22 @@ app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
     FROM provider_fares WHERE provider_id=p.id ORDER BY created_at DESC LIMIT 1) f ON TRUE
     ORDER BY p.updated_at DESC LIMIT 500`);
   res.json({providers:r.rows});
+ }catch(e){next(e);}
+});')+'%':null;
+  const count=await pool.query(`SELECT COUNT(*)::int AS total FROM providers p
+    WHERE ($1::text IS NULL OR p.moderation_status=$1)
+    AND ($2::text IS NULL OR concat_ws(' ',p.name,p.category,p.city,p.state_code,p.postal_code,p.country_code,p.service_area,p.phone) ILIKE $2 ESCAPE '\\\\')`,[status,pattern]);
+  const total=count.rows[0].total,totalPages=Math.max(1,Math.ceil(total/limit));
+  const safePage=Math.min(page,totalPages),offset=(safePage-1)*limit;
+  const r=await pool.query(`SELECT p.*, f.id AS latest_fare_id,f.amount_cents AS latest_fare_amount_cents,
+    f.currency AS latest_fare_currency,f.fare_label AS latest_fare_label,
+    f.verified AS latest_fare_verified,f.moderation_status AS latest_fare_status,f.created_at AS latest_fare_created_at
+    FROM providers p LEFT JOIN LATERAL (SELECT id,amount_cents,currency,fare_label,verified,moderation_status,created_at
+    FROM provider_fares WHERE provider_id=p.id ORDER BY created_at DESC LIMIT 1) f ON TRUE
+    WHERE ($1::text IS NULL OR p.moderation_status=$1)
+    AND ($2::text IS NULL OR concat_ws(' ',p.name,p.category,p.city,p.state_code,p.postal_code,p.country_code,p.service_area,p.phone) ILIKE $2 ESCAPE '\\\\')
+    ORDER BY p.updated_at DESC,p.id DESC LIMIT $3 OFFSET $4`,[status,pattern,limit,offset]);
+  res.json({providers:r.rows,page:safePage,limit,total,total_pages:totalPages});
  }catch(e){next(e);}
 });
 app.post('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
