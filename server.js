@@ -179,7 +179,8 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
 app.put('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const p=normalizeProvider(req.body);
-  const r=await pool.query(`UPDATE providers SET name=$1,category=$2,phone=$3,website=$4,booking_url=$5,service_area=$6,description=$7,verification_notes=$8,directory_source_url=$9,updated_at=NOW()\n   WHERE id=$10 RETURNING *`,[p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,p.directory_source_url,req.params.id]);
+  const r=await pool.query(`UPDATE providers SET name=$1,category=$2,phone=$3,website=$4,booking_url=$5,service_area=$6,description=$7,verification_notes=$8,directory_source_url=$9,updated_at=NOW()
+   WHERE id=$10 RETURNING *`,[p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,p.directory_source_url,req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
   await audit(pool,'update','provider',req.params.id,{fields:'provider details'});res.json({provider:r.rows[0]});
  }catch(e){if(!e.code)return res.status(400).json({error:e.message});next(e);}
@@ -189,7 +190,8 @@ app.patch('/api/owner/providers/:id/moderation',requireDb,requireAdmin,async(req
   const status=clean(req.body.status,20), note=clean(req.body.note,1000);
   if(!moderationStates.has(status))return res.status(400).json({error:'Status must be pending, approved, rejected, or suspended.'});
   if(status==='rejected'&&!note)return res.status(400).json({error:'A clear rejection reason is required.'});
-  if(status==='approved'&&req.body.verified!==true)return res.status(400).json({error:'Explicitly confirm provider verification before approval.'});\n  if(status==='approved'){const source=await pool.query('SELECT directory_source_url FROM providers WHERE id=$1',[req.params.id]);if(!source.rowCount)return res.status(404).json({error:'Provider not found.'});if(!source.rows[0].directory_source_url)return res.status(400).json({error:'Add a reliable directory source URL before approving this provider.'});}
+  if(status==='approved'&&req.body.verified!==true)return res.status(400).json({error:'Explicitly confirm provider verification before approval.'});
+  if(status==='approved'){const source=await pool.query('SELECT directory_source_url FROM providers WHERE id=$1',[req.params.id]);if(!source.rowCount)return res.status(404).json({error:'Provider not found.'});if(!source.rows[0].directory_source_url)return res.status(400).json({error:'Add a reliable directory source URL before approving this provider.'});}
   const r=await pool.query(`UPDATE providers SET moderation_status=$1,active=$2,verified=$3,moderation_note=$4,
    rejection_reason=CASE WHEN $1='rejected' THEN $4 ELSE NULL END,
    verified_at=CASE WHEN $3 THEN NOW() ELSE NULL END,
