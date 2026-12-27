@@ -140,7 +140,7 @@ app.post('/api/ai/ride-research',rideAiLimiter,async(req,res)=>{
   ].join('\n');
   const upstream=await fetch('https://api.openai.com/v1/responses',{
    method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},
-   body:JSON.stringify({model:process.env.OPENAI_MODEL||'gpt-6.3-astra',tools:[{type:'web_search'}],input:instructions+'\n\nUser request: '+message,max_output_tokens:1400}),
+   body:JSON.stringify({model:process.env.OPENAI_MODEL||'gpt-6.3-astra',tools:[{type:'web_search'}],tool_choice:'required',max_tool_calls:5,input:instructions+'\n\nUser request: '+message,max_output_tokens:1400}),
    signal:AbortSignal.timeout(50000)
   });
   const data=await upstream.json().catch(()=>({}));
