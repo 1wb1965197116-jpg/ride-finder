@@ -366,7 +366,8 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
    const p=normalized[i], raw=records[i];
    const same=known.filter(row=>row.name.trim().toLowerCase()===p.name.toLowerCase()&&row.country_code.trim().toLowerCase()===p.country_code.toLowerCase());
    const candidates=same.filter(row=>importLocationMatch(p,row)!=='different');
-   if(candidates.length>1 || (candidates.length===1 && importLocationMatch(p,candidates[0])==='uncertain')){
+   const uniqueUnlocated=same.length===1 && !clean(same[0].city) && !clean(same[0].state_code) && Boolean(p.city||p.state_code);
+   if(candidates.length>1 || (candidates.length===1 && importLocationMatch(p,candidates[0])==='uncertain' && !uniqueUnlocated)){
     ambiguous.push({row:i+1,name:p.name,country_code:p.country_code,reason:'Location does not identify one existing provider.',candidate_ids:candidates.map(x=>x.id)}); continue;
    }
    if(candidates.length===1){

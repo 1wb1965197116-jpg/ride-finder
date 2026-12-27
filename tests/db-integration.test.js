@@ -70,11 +70,21 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
 
     const row = { name:'  ci integration taxi ', category:'taxi', service_area:'Jersey City, NJ', country_code:'US', state_code:'NJ', city:'Jersey City', directory_source_url:'https://ci-taxi.example/directory' };
     const postImport = providers => fetch(`${base}/api/owner/providers/import`, {method:'POST',headers,body:JSON.stringify({providers})});
+    // A unique unlocated approved record receives its first location without changing protected fields.
+    await pool.query('UPDATE providers SET city=NULL,state_code=NULL WHERE id=$1',[providerId]);
     let response = await postImport([row]);
-    assert.equal(response.status,201);
     let result = await response.json();
-    assert.equal(result.updated,1); assert.equal(result.created,0);
+    assert.equal(result.updated,1); assert.equal(result.created,0); assert.equal(result.updated_providers[0].id,providerId);
     let db = await pool.query('SELECT * FROM providers WHERE id=$1',[providerId]);
+    assert.equal(db.rows[0].city,'Jersey City'); assert.equal(db.rows[0].state_code,'NJ');
+    assert.equal(db.rows[0].verified,true); assert.equal(db.rows[0].moderation_status,'approved');
+    response=await postImport([{...row,state_code:undefined}]); result=await response.json(); assert.equal(result.updated,1);
+    response=await postImport([{...row,city:undefined,state_code:undefined}]); result=await response.json(); assert.equal(result.skipped,1); assert.equal(result.created,0);
+    response = await postImport([row]);
+    assert.equal(response.status,201);
+    result = await response.json();
+    assert.equal(result.updated,1); assert.equal(result.created,0);
+    db = await pool.query('SELECT * FROM providers WHERE id=$1',[providerId]);
     assert.equal(db.rows[0].phone,'+1 201 555 0101');
     assert.equal(db.rows[0].postal_code,'07302');
     assert.equal(db.rows[0].moderation_status,'approved'); assert.equal(db.rows[0].verified,true); assert.equal(db.rows[0].active,true);
@@ -145,7 +155,7 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     publicBody = await publicSearch.json();
     assert.equal(publicBody.providers.length, 0, 'changed directory source must remove provider from public search');
 
-    const audit = await fetch(`${base}/api/owner/audit-log?page=1&limit=10`, { headers });
+    const audit = await fetch(`${base}/api/owner/audit-log?page=1&limit=50`, { headers });
     assert.equal(audit.status, 200);
     const auditBody = await audit.json();
     assert.ok(auditBody.total >= 4, 'owner actions should be recorded');
