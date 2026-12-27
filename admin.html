@@ -32,8 +32,14 @@
   </section>
 
   <section id="providerPanel" class="panel hidden">
+    <h2>Add a ride provider</h2>
+    <p>Choose a company, then tap Add selected provider. It goes to the review queue, not straight into public results.</p>
+    <label for="quickProvider">Choose a ride provider</label>
+    <select id="quickProvider"><option value="">Select a provider</option><option value="uber">Uber</option><option value="lyft">Lyft</option><option value="pearl">Pearl of Jackson Airport Taxi and Limo</option><option value="lakewood">Lakewood Rides</option><option value="dependable">DCS Luxury Transportation</option><option value="central">Central Jersey Transportation</option></select>
+    <button id="addQuickProvider" type="button">Add selected provider</button>
+    <div id="quickProviderStatus" class="status" role="status" aria-live="polite">Choose a provider to add.</div>
     <h2>Manage existing providers</h2><label for="providerSearch">Find provider by name, city, state, ZIP, phone, or service area</label><input id="providerSearch" type="search" placeholder="Search provider records"><label for="providerStatusFilter">Filter by moderation status</label><select id="providerStatusFilter"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="suspended">Suspended</option></select><p id="providerCount" class="muted">Provider inventory not loaded.</p><button id="loadProviders" class="secondary" type="button">Load provider records</button><div id="providerInventory" class="status">Connect first to manage records.</div><div class="grid"><button id="providerPrev" class="secondary" type="button" disabled>Previous page</button><button id="providerNext" class="secondary" type="button" disabled>Next page</button></div>
-    <button id="newProvider" class="secondary" type="button">Add a new provider</button>
+    <button id="newProvider" class="secondary" type="button">Add a local company yourself</button>
     <h2>Add a transportation provider</h2>
     <p>Only add real businesses whose details you have checked. Marking a provider verified is an owner attestation, not an automatic background check.</p>
     <form id="providerForm">
@@ -350,11 +356,38 @@
       section('Fare data-quality warnings',data.fare_quality_issues||[],'quality');
     }catch(e){const p=document.createElement('p');p.textContent=e.message;box.append(p);}
   });
+  // Starting points only: no provider or fare is automatically verified.
+  const quickProviders = {
+    uber: {name:'Uber',category:'rideshare',service_area:'Jackson, NJ',country_code:'US',state_code:'NJ',city:'Jackson',website:'https://www.uber.com/',directory_source_url:'https://uber.com/global/en/r/cities/jackson-nj-us?id=2526'},
+    lyft: {name:'Lyft',category:'rideshare',service_area:'Jackson, NJ',country_code:'US',state_code:'NJ',city:'Jackson',website:'https://www.lyft.com/',directory_source_url:'https://lyft.com/rider/routes/six-flags-great-adventure-to-q-farms'},
+    pearl: {name:'Pearl Of Jackson NJ Airport Taxi And Limo',category:'airport',service_area:'Jackson, NJ',country_code:'US',state_code:'NJ',city:'Jackson',website:'https://jacksonnjairporttaxi.com/',directory_source_url:'https://jacksonnjairporttaxi.com/about'},
+    lakewood: {name:'Lakewood Rides',category:'private_driver',service_area:'Jackson and surrounding Ocean County, NJ',country_code:'US',state_code:'NJ',website:'https://lakewoodrides.com/',directory_source_url:'https://lakewoodrides.com/jackson-nj/daily-rides'},
+    dependable: {name:'DCS Luxury Transportation',category:'taxi',service_area:'Howell and Jackson, NJ',country_code:'US',state_code:'NJ',website:'https://dependabletaxiandcarservice.com/',directory_source_url:'https://dependabletaxiandcarservice.com/service'},
+    central: {name:'Central Jersey Transportation',category:'van',service_area:'Jackson, NJ',country_code:'US',state_code:'NJ',city:'Jackson',website:'https://centraljerseytransportation.com/',directory_source_url:'https://centraljerseytransportation.com/jackson-nj-airport-car-service'}
+  };
+  el('addQuickProvider').addEventListener('click', async () => {
+    const selected = quickProviders[el('quickProvider').value];
+    if (!selected) { message('quickProviderStatus', 'Choose a provider first.'); return; }
+    const button = el('addQuickProvider');
+    button.disabled = true;
+    message('quickProviderStatus', 'Adding ' + selected.name + '...');
+    try {
+      const result = await api('/api/owner/providers', {method:'POST',body:JSON.stringify(selected)});
+      const duplicate = result.possible_duplicate ? ' Possible duplicate: ' + result.possible_duplicate.name + '. Review it before approval.' : '';
+      message('quickProviderStatus', selected.name + ' added to the review queue. It is not public until reviewed and approved.' + duplicate);
+      el('quickProvider').value = '';
+      el('loadProviders').click();
+      el('loadReviewQueue').click();
+    } catch(error) { message('quickProviderStatus', 'Could not add ' + selected.name + ': ' + error.message); }
+    finally { button.disabled = false; }
+  });
   el('newProvider').addEventListener('click', () => {
     currentProviderId = '';
     el('providerForm').reset();
     el('providerForm').querySelector('button[type="submit"]').textContent = 'Save provider';
     message('providerStatus', 'Ready to add a new provider.');
+    el('providerForm').scrollIntoView({behavior:'smooth',block:'start'});
+    el('name').focus();
   });
   el('providerForm').addEventListener('submit', async (event) => {
     event.preventDefault();
