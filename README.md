@@ -30,7 +30,7 @@ Render deployment is intentionally deferred. The Render configuration has not ye
 - Node.js 22 / Express API with health endpoint and public provider search.
 - PostgreSQL schema for shared providers, verified published fares, and owner audit events.
 - Owner-only provider inventory, create/update, and fare publishing endpoints protected by the `OWNER_ADMIN_TOKEN` bearer token.
-- The owner page can load existing records and edit provider details.
+- The owner page can load existing records, search by name/city/state/ZIP/phone/service area, filter by moderation status, and edit provider details.
 - The main trip screen can query the shared directory using pickup area, destination, and passenger count.
 - Provider and fare input validation, HTTP(S)-only URLs, source URL required for verified fares, future-expiry validation, request-size limits, security headers, and API rate limiting.
 - GitHub Actions checks install Node.js 22 dependencies, run the tests, and check server syntax on pushes and pull requests.
@@ -48,7 +48,7 @@ The backend and shared-directory search integration are committed but not deploy
 
 ## Remaining work
 1. Add provider moderation states, fare history management, and richer route/vehicle comparability.
-2. Add moderation, verification dates/expiry controls, pagination, and richer comparable-fare rules.
+2. Add server-side pagination for very large provider inventories and richer comparable-fare rules.
 3. Populate the nationwide directory only from checked, real provider records.
 4. Expand API integration tests and monitor operations after database provisioning.
 5. Deploy only after the owner approves the hosting plan and database cost.
