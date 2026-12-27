@@ -75,7 +75,7 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
         amount_cents: 2500, currency: 'USD', fare_label: 'CI test flat fare',
         passenger_capacity: 4, min_passengers: 1, vehicle_class: 'sedan',
         luggage_capacity: 2, source_url: 'https://ci-taxi.example/fare',
-        expires_at: expiry, verified: true
+        effective_at: new Date().toISOString().slice(0, 10), expires_at: expiry, verified: true
       })
     });
     assert.equal(fareCreated.status, 201);
