@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, fareComparability, validDirectoryCheckStatus } from '../server.js';
+import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, fareComparability, groupTripFeasible, validDirectoryCheckStatus } from '../server.js';
 
 test('normalizes a valid provider record', () => {
   const provider = normalizeProvider({
@@ -77,4 +77,28 @@ test('does not require route-specific fare when no trip route was supplied',()=>
  const result=fareComparability({passenger_capacity:4,luggage_capacity:2,vehicle_class:'suv'}, {passengers:2,bags:1});
  assert.equal(result.comparable,true);
  assert.equal(result.route_status,'general_rate');
+});
+
+
+test('group trip can combine smaller vehicles for a party larger than 20',()=>{
+ const fares=[
+  {min_passengers:1,passenger_capacity:12,luggage_capacity:8},
+  {min_passengers:1,passenger_capacity:12,luggage_capacity:8}
+ ];
+ assert.equal(groupTripFeasible(fares,20,12),true);
+ assert.equal(groupTripFeasible(fares,21,17),false);
+});
+test('group trip respects each fare minimum passenger count',()=>{
+ assert.equal(groupTripFeasible([
+  {min_passengers:3,passenger_capacity:8,luggage_capacity:4},
+  {min_passengers:3,passenger_capacity:8,luggage_capacity:4}
+ ],5,4),false);
+ assert.equal(groupTripFeasible([
+  {min_passengers:3,passenger_capacity:8,luggage_capacity:4},
+  {min_passengers:3,passenger_capacity:8,luggage_capacity:4}
+ ],6,8),true);
+});
+test('group trip rejects unknown or insufficient luggage capacity',()=>{
+ assert.equal(groupTripFeasible([{min_passengers:1,passenger_capacity:10,luggage_capacity:null}],8,2),false);
+ assert.equal(groupTripFeasible([{min_passengers:1,passenger_capacity:10,luggage_capacity:1}],8,2),false);
 });
