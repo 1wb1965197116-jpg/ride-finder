@@ -588,9 +588,13 @@ app.patch('/api/owner/fares/:id/verify-publish',requireDb,requireAdmin,async(req
   const expiry=text?new Date(text):null;
   if(!expiry||!Number.isFinite(expiry.getTime())||expiry<=new Date())return res.status(400).json({error:'Choose a future expiry date and time before verifying.'});
   if(expiry>new Date(Date.now()+30*86400000))return res.status(400).json({error:'Expiry must be within 30 days; source rates need regular review.'});
-  const r=await pool.query(`UPDATE provider_fares SET expires_at=$2,verified=true,moderation_status='approved',verified_at=NOW(),moderation_note='Owner checked source and conditions.' WHERE id=$1 AND source_url IS NOT NULL RETURNING *`,[req.params.id,expiry]);
+  const r=await pool.query(`WITH updated AS (
+   UPDATE provider_fares SET expires_at=$2,verified=true,moderation_status='approved',verified_at=NOW(),moderation_note='Owner checked source and conditions.' WHERE id=$1 AND source_url IS NOT NULL RETURNING *
+  ), logged AS (
+   INSERT INTO admin_audit_log(action,entity_type,entity_id,details)
+   SELECT 'moderate','fare',id::text,jsonb_build_object('status','approved','verified',true,'expires_at',$2::timestamptz) FROM updated RETURNING entity_id
+  ) SELECT updated.* FROM updated JOIN logged ON logged.entity_id=updated.id::text`,[req.params.id,expiry]);
   if(!r.rowCount)return res.status(404).json({error:'Fare not found or source URL missing.'});
-  await audit(pool,'moderate','fare',r.rows[0].id,{status:'approved',verified:true,expires_at:expiry.toISOString()});
   res.json({fare:r.rows[0],note:'Approved and verified. Public visibility also depends on provider eligibility and fare freshness.'});
  }catch(e){next(e);}
 });

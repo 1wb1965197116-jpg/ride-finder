@@ -291,6 +291,7 @@
   function fareReviewRow(f,showProvider=false){
     const row=document.createElement('div'); row.className='status';
     const title=document.createElement('p');title.textContent=(showProvider?f.provider_name+' · ':'')+(Number(f.amount_cents)/100).toFixed(2)+' '+f.currency+' · '+f.fare_label+' · '+f.moderation_status+' · '+(f.verified?'verified':'not verified');row.append(title);
+    if(f.observed_on){const observed=document.createElement('p');observed.textContent='Observed: '+String(f.observed_on).slice(0,10);row.append(observed);}
     if(f.source_url){const link=document.createElement('a');link.href=f.source_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open source';row.append(link);}
     const label=document.createElement('label');label.textContent='Expiry date and time (within 30 days)';const expiry=document.createElement('input');expiry.type='datetime-local';label.append(expiry);row.append(label);
     const button=document.createElement('button');button.type='button';button.textContent='Verify & approve';row.append(button);
