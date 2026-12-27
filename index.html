@@ -28,6 +28,15 @@
 <label for="directoryPostal">ZIP / postal code (optional)</label>
 <input id="directoryPostal" inputmode="numeric" maxlength="20" placeholder="Example: 07302">
 </section>
+<section class="panel" id="rideAiPanel">
+<h2>Ride Finder AI</h2>
+<p class="muted">Ask AI to research current provider pages, published fares, vehicle fit and extra charges for your trip. Sources are linked below. Web research is not a live booking quote.</p>
+<div id="rideAiStatus" class="status" role="status">Checking AI availability…</div>
+<label for="rideAiQuestion">Ask about your ride</label>
+<textarea id="rideAiQuestion" rows="3" maxlength="1800" placeholder="Example: Find the lowest published fare from Jackson NJ to JFK for 2 passengers and 3 large bags. Include airport fees and shuttle options."></textarea>
+<button id="rideAiAsk">Ask Ride Finder AI to search</button>
+<div id="rideAiAnswer" aria-live="polite"></div>
+</section>
 <section class="panel"><h2>2. Ride options & prices</h2><div class="muted">Select a transportation category above, then Find destination. Matching directory vehicles will be listed below when published records exist. Prices are shown only when verified; live Uber/Lyft fares must be checked in their apps.</div><button id="searchDirectoryFromTrip">Find vehicles & compare prices</button><div id="directoryResults" aria-live="polite"></div><div id="groupComparison" aria-live="polite"></div><h3>Ride apps</h3><div class="muted">Open the provider to confirm live availability, vehicle size and final fare. No live fare feed is connected in this release.</div><div id="appRides"></div></section>
 <section class="panel"><h2>3. Local transportation</h2><div class="muted">Search nearby taxi firms, airport cars, shuttles, vans, limousines, private drivers and group transport.</div><button id="searchDirectory">Refresh shared Ride Finder directory</button><div class="row"><button id="findTaxi">Taxis near pickup</button><button id="findGroup" class="secondary">Vans & group rides</button></div><div class="row"><button id="findAirport" class="secondary">Airport transport</button><button id="findAccessible" class="secondary">Accessible rides</button></div><div id="localResults" aria-live="polite"></div></section>
 <section class="panel"><h2>4. Your saved local providers</h2><p class="muted">Save providers you have personally checked. Entries stay in this browser on this device; they are not shared with other users.</p><div id="providerList"></div>
@@ -52,6 +61,26 @@ let state={pickup:'',destination:'',dest:null,coords:null,providers:[]};
 try{state={...state,...JSON.parse(localStorage.getItem(STORE)||'{}')}}catch{}
 $('pickup').value=state.pickup||'';$('destination').value=state.destination||'';
 function persist(){try{localStorage.setItem(STORE,JSON.stringify(state))}catch{$('tripStatus').textContent='This browser could not save local data.'}}
+async function checkRideAi(){
+ try{const r=await fetch('/api/ai/status');const d=await r.json();$('rideAiStatus').textContent=d.available?'AI web research is available. Searches may use paid API credits.':'AI is not configured yet. The owner must add OPENAI_API_KEY to the existing Render service.';}
+ catch{$('rideAiStatus').textContent='Could not check AI status. Try refreshing the page.';}
+}
+$('rideAiAsk').onclick=async()=>{
+ const question=$('rideAiQuestion').value.trim(),button=$('rideAiAsk'),out=$('rideAiAnswer');
+ if(!question){out.textContent='Enter a question first.';return}
+ button.disabled=true;out.replaceChildren();const wait=document.createElement('p');wait.className='muted';wait.textContent='Searching current sources and comparing transportation options…';out.append(wait);
+ try{
+  const response=await fetch('/api/ai/ride-research',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({message:question,trip:{pickup:$('pickup').value,destination:$('destination').value,passengers:$('passengers').value,bags:$('bags').value,wheelchair_spaces:$('wheelchairSpacesRequired').value,vehicle_class:$('vehicleClass').value,category:$('directoryCategory').value}})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'AI search is unavailable.');
+  out.replaceChildren();const answer=document.createElement('div');answer.className='status';answer.style.whiteSpace='pre-wrap';answer.textContent=data.answer;out.append(answer);
+  const label=document.createElement('p');label.className='muted';label.textContent=(data.label||'Web research')+' · Checked '+new Date(data.checked_at).toLocaleString();out.append(label);
+  if(Array.isArray(data.citations)&&data.citations.length){const heading=document.createElement('strong');heading.textContent='Sources';out.append(heading);data.citations.forEach(c=>{const a=document.createElement('a');a.className='inline';a.href=c.url;a.target='_blank';a.rel='noopener';a.textContent=c.title||c.url;const p=document.createElement('p');p.append(a);out.append(p)})}
+ }catch(e){out.replaceChildren();const error=document.createElement('p');error.className='status';error.textContent=e.message;out.append(error)}
+ finally{button.disabled=false}
+};
+
+checkRideAi();
 function status(msg){$('tripStatus').textContent=msg}
 function queryUrl(q){return 'https://www.google.com/search?q='+encodeURIComponent(q)}
 function tripReady(){return !!(state.destination&&state.destination.trim())}
