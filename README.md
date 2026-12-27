@@ -12,13 +12,13 @@ A mobile-first, standalone transportation discovery prototype. It is independent
 - No background location tracking, sign-in, automatic trip history, fare claims, or API secrets in the browser.
 
 ## Important limitations
-This is a first static release, not yet the full nationwide verified provider network or owner-managed multi-user directory. Saved providers live only in the current browser/device. Google search results and provider details must be independently checked. No live Uber/Lyft fare or availability API is connected. Prices are not fabricated or estimated. A blank price means unknown.
+This is an early release, not yet the full nationwide verified provider network or owner-managed multi-user directory. Saved providers live only in the current browser/device. Google search results and provider details must be independently checked. No live Uber/Lyft fare or availability API is connected. Prices are not fabricated or estimated. A blank price means unknown.
 
 ## Run locally
 Open `index.html` through a local HTTP server or HTTPS host. Browser geolocation requires a secure context (HTTPS or localhost).
 
 ## Deploy later
-Render deployment is intentionally deferred. The current `render.yaml` describes a Node.js web service that serves the frontend and API together; it requires an owner-supplied `OWNER_ADMIN_TOKEN` and `DATABASE_URL`. Do not deploy until the owner approves the service plan and database cost. Do not replace or delete existing Render services to make room.
+Render deployment is intentionally deferred. The Render configuration has not yet been finalized for the backend and PostgreSQL. Deployment is deferred until the owner approves the service plan and database cost. Do not deploy the current configuration. Do not replace or delete existing Render services to make room.
 
 ## Privacy and third-party services
 - Current location is requested only after the user taps the location button.
@@ -50,7 +50,7 @@ The backend and shared-directory search integration are committed but not deploy
 1. Add provider moderation states, fare history management, and richer route/vehicle comparability.
 2. Add moderation, verification dates/expiry controls, pagination, and richer comparable-fare rules.
 3. Populate the nationwide directory only from checked, real provider records.
-4. Add API integration tests and operational monitoring.
+4. Expand API integration tests and monitor operations after database provisioning.
 5. Deploy only after the owner approves the hosting plan and database cost.
 6. Optional RoadGuardian link later, by a simple link only after explicit approval.
 
@@ -103,3 +103,13 @@ Run the full updated `schema.sql` against the PostgreSQL database before startin
 - A reachable check does not automatically approve or re-activate a provider. It records the owner check only.
 - This release does not run background web crawlers or claim to verify business status automatically. The refresh queue is ready for operational use after deployment, but the owner currently records checks manually. A working website is not proof that rides are available.
 - Apply the updated full `schema.sql` before starting the service. No Render deployment or hosted database has been created.
+
+## Automated directory link monitoring (prepared; not yet active)
+- `directory-monitor.js` checks the official/source, website, and booking URLs for approved active providers that are due for review. It checks response headers only and does not download page content.
+- The checker restricts requests to HTTP/HTTPS on standard ports, resolves and pins public IPv4 addresses, rejects private/reserved destinations, revalidates every redirect, and limits redirects and request time. This reduces server-side request forgery risk; it is not a guarantee against every network-level threat.
+- HTTP 404/410 on the directory source is recorded as `changed`. Other failed or unavailable links are flagged for `needs_manual_review`. A healthy check is recorded as `reachable`.
+- Automated checks do not approve, reject, or delete providers and do not change their moderation approval or active flag. A non-reachable status removes a listing from public search until an owner reviews it and records a successful check; the owner still controls approval and reactivation.
+- Every automated and manual check is retained in `provider_directory_checks`; the owner dashboard can display the latest 50 check records for a provider.
+- A daily GitHub Actions workflow is prepared. It skips safely until the repository secret `DATABASE_URL` exists. After the database is provisioned, apply the full updated `schema.sql`, add `DATABASE_URL` (and `DATABASE_SSL=true` if required) as repository Actions secrets, and verify a manual workflow run before relying on the daily schedule.
+- This monitor has not yet run against a live directory because the hosted database is not provisioned. Render deployment remains deferred.
+
