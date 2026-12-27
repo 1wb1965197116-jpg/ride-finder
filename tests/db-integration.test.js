@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+const { Pool } = pg;
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const databaseUrl = process.env.DATABASE_URL;
+
+test('PostgreSQL API integration: moderation, fare ranking, pagination, and directory suspension', {
+  skip: !databaseUrl ? 'DATABASE_URL is not configured; database integration runs in CI with PostgreSQL.' : false,
+  timeout: 30000
+}, async () => {
+  const pool = new Pool({ connectionString: databaseUrl, max: 2 });
+  const token = 'ci-integration-owner-token';
+  const port = 18765;
+  let server;
+
+  try {
+    const schema = await readFile(path.join(root, 'schema.sql'), 'utf8');
+    await pool.query(schema);
+    await pool.query('TRUNCATE provider_directory_checks, provider_fares, providers, admin_audit_log RESTART IDENTITY CASCADE');
+
+    server = spawn(process.execPath, ['server.js'], {
+      cwd: root,
+      env: { ...process.env, PORT: String(port), OWNER_ADMIN_TOKEN: token, DATABASE_SSL: 'false' },
+      stdio: 'ignore'
+    });
+
+    const base = `http://127.0.0.1:${port}`;
+    const headers = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
+    let health;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (server.exitCode !== null) throw new Error(`API server exited with code ${server.exitCode}`);
+      try {
+        const response = await fetch(`${base}/api/health`);
+        if (response.ok) { health = await response.json(); break; }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    assert.ok(health, 'API server should become healthy');
+    assert.equal(health.databaseConfigured, true);
+
+    const created = await fetch(`${base}/api/owner/providers`, {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        name: 'CI Integration Taxi', category: 'taxi', service_area: 'Jersey City, NJ',
+        country_code: 'US', state_code: 'NJ', city: 'Jersey City', postal_code: '07302',
+        phone: '+1 201 555 0101', website: 'https://ci-taxi.example',
+        directory_source_url: 'https://ci-taxi.example/directory'
+      })
+    });
+    assert.equal(created.status, 201);
+    const createdBody = await created.json();
+    const providerId = createdBody.provider.id;
+    assert.equal(createdBody.provider.moderation_status, 'pending');
+
+    let publicSearch = await fetch(`${base}/api/providers?state=NJ&city=Jersey%20City`);
+    let publicBody = await publicSearch.json();
+    assert.equal(publicBody.providers.length, 0, 'pending provider must remain private');
+
+    const approved = await fetch(`${base}/api/owner/providers/${providerId}/moderation`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ status: 'approved', verified: true, note: 'Verified in isolated CI test.' })
+    });
+    assert.equal(approved.status, 200);
+
+    const expiry = new Date(Date.now() + 7 * 86400000).toISOString();
+    const fareCreated = await fetch(`${base}/api/owner/providers/${providerId}/fares`, {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        amount_cents: 2500, currency: 'USD', fare_label: 'CI test flat fare',
+        passenger_capacity: 4, min_passengers: 1, vehicle_class: 'sedan',
+        luggage_capacity: 2, source_url: 'https://ci-taxi.example/fare',
+        expires_at: expiry, verified: true
+      })
+    });
+    assert.equal(fareCreated.status, 201);
+    const fareBody = await fareCreated.json();
+    assert.equal(fareBody.fare.moderation_status, 'pending');
+
+    const fareApproved = await fetch(`${base}/api/owner/fares/${fareBody.fare.id}/moderation`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ status: 'approved', verified: true, note: 'Source checked in CI.' })
+    });
+    assert.equal(fareApproved.status, 200);
+
+    publicSearch = await fetch(`${base}/api/providers?state=NJ&city=Jersey%20City&passengers=2&bags=1`);
+    publicBody = await publicSearch.json();
+    assert.equal(publicBody.providers.length, 1);
+    assert.equal(publicBody.providers[0].id, providerId);
+    assert.equal(Number(publicBody.providers[0].amount_cents), 2500);
+
+    const inventory = await fetch(`${base}/api/owner/providers?page=1&limit=10&q=CI%20Integration&status=approved`, { headers });
+    assert.equal(inventory.status, 200);
+    const inventoryBody = await inventory.json();
+    assert.equal(inventoryBody.total, 1);
+    assert.equal(inventoryBody.providers[0].id, providerId);
+    assert.equal(inventoryBody.page, 1);
+
+    const suspended = await fetch(`${base}/api/owner/providers/${providerId}/directory-check`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ status: 'changed', note: 'CI test: source page changed.' })
+    });
+    assert.equal(suspended.status, 200);
+
+    publicSearch = await fetch(`${base}/api/providers?state=NJ&city=Jersey%20City`);
+    publicBody = await publicSearch.json();
+    assert.equal(publicBody.providers.length, 0, 'changed directory source must remove provider from public search');
+
+    const history = await fetch(`${base}/api/owner/providers/${providerId}/directory-history`, { headers });
+    assert.equal(history.status, 200);
+    const historyBody = await history.json();
+    assert.equal(historyBody.checks.length, 1);
+    assert.equal(historyBody.checks[0].status, 'changed');
+  } finally {
+    if (server && server.exitCode === null) server.kill('SIGTERM');
+    await pool.query('TRUNCATE provider_directory_checks, provider_fares, providers, admin_audit_log RESTART IDENTITY CASCADE').catch(() => {});
+    await pool.end();
+  }
+});
