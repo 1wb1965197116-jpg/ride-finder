@@ -125,8 +125,21 @@ app.patch('/api/owner/providers/:id/directory-check',requireDb,requireAdmin,asyn
   const days=status==='reachable'?30:status==='needs_manual_review'?7:0;
   const r=await pool.query(`UPDATE providers SET directory_check_status=$1,last_directory_checked_at=NOW(),next_directory_check_at=CASE WHEN $1='reachable' THEN NOW()+INTERVAL '30 days' WHEN $1='needs_manual_review' THEN NOW()+INTERVAL '7 days' ELSE NULL END,directory_check_note=$2,moderation_status=CASE WHEN $1 IN ('changed','unreachable') THEN 'suspended' ELSE moderation_status END,active=CASE WHEN $1 IN ('changed','unreachable') THEN FALSE ELSE active END,verified=CASE WHEN $1 IN ('changed','unreachable') THEN FALSE ELSE verified END,updated_at=NOW() WHERE id=$3 RETURNING *`,[status,note||null,req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
+  await pool.query(
+   'INSERT INTO provider_directory_checks(provider_id,status,details,checked_at) VALUES($1,$2,$3::jsonb,NOW())',
+   [req.params.id,status,JSON.stringify({note,monitor:'manual_owner_review'})]
+  );
   await audit(pool,'directory_check','provider',req.params.id,{status,note,next_check_days:days});
   res.json({provider:r.rows[0],note:status==='reachable'?'Check recorded. Provider approval state was not changed; next check is due in 30 days.':status==='needs_manual_review'?'Manual review recorded; next check is due in 7 days.':'Provider suspended and removed from public search until reviewed and approved again.'});
+ }catch(e){next(e);}
+});
+app.get('/api/owner/providers/:id/directory-history',requireDb,requireAdmin,async(req,res,next)=>{
+ try{
+  const r=await pool.query(
+   'SELECT id,status,details,checked_at FROM provider_directory_checks WHERE provider_id=$1 ORDER BY checked_at DESC LIMIT 50',
+   [req.params.id]
+  );
+  res.json({checks:r.rows});
  }catch(e){next(e);}
 });
 app.get('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
