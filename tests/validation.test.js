@@ -102,3 +102,8 @@ test('group trip rejects unknown or insufficient luggage capacity',()=>{
  assert.equal(groupTripFeasible([{min_passengers:1,passenger_capacity:10,luggage_capacity:null}],8,2),false);
  assert.equal(groupTripFeasible([{min_passengers:1,passenger_capacity:10,luggage_capacity:1}],8,2),false);
 });
+
+test('group trip rejects unknown luggage capacity when luggage is requested',()=>{
+ assert.equal(groupTripFeasible([{min_passengers:1,passenger_capacity:10,luggage_capacity:null}],8,0),true);
+ assert.equal(groupTripFeasible([{min_passengers:1,passenger_capacity:10,luggage_capacity:null}],8,1),false);
+});
