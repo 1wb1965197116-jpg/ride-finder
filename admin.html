@@ -24,10 +24,10 @@
 <main>
   <section class="panel">
     <h2>Owner access</h2>
-    <p>Enter the private OWNER_ADMIN_TOKEN configured on the server. It is kept only in this page's memory and is not saved to browser storage.</p>
+    <p>Enter your owner token once on this browser. It is saved on this device so you can reconnect automatically. Anyone with access to this browser or its site data may be able to use it. Use a trusted device.</p>
     <label for="token">Owner access token</label>
     <input id="token" type="password" autocomplete="off" placeholder="Paste owner token">
-    <button id="connect">Connect securely</button>
+    <button id="connect">Connect securely</button><button id="forgetToken" class="secondary" type="button">Sign out and forget token</button>
     <div id="authStatus" class="status" role="status" aria-live="polite">Not connected.</div>
   </section>
 
@@ -144,11 +144,17 @@
     </form>
     <div id="fareStatus" class="status" role="status" aria-live="polite">No fare submitted.</div>
   </section>
-  <p class="muted">This admin page does not display or expose the secret after connection. Disconnect by refreshing or closing this page. Never share the owner token or place it in GitHub.</p>
+  <p class="muted">The owner token is saved only in this browser on this device. To remove it, tap Sign out and forget token. Never share your token.</p>
 </main>
 <script>
 (() => {
   let ownerToken = '';
+  const tokenKey = 'rideFinderOwnerToken';
+  let connectionAttempt = 0;
+  const panels = ['providerPanel','reviewPanel','auditPanel','directoryPanel','importPanel','farePanel'];
+  function readSavedToken() { try { return localStorage.getItem(tokenKey) || ''; } catch { return ''; } }
+  function saveToken(token) { try { localStorage.setItem(tokenKey, token); return true; } catch { return false; } }
+  function forgetToken() { try { localStorage.removeItem(tokenKey); return true; } catch { return false; } }
   let currentProviderId = '';
   let providerCards = [];
   let providerPage = 1;
@@ -162,29 +168,48 @@
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ownerToken, ...(options.headers || {}) }
     });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || 'Request failed (' + response.status + ').');
+    if (!response.ok) { const error = new Error(body.error || 'Request failed (' + response.status + ').'); error.status = response.status; throw error; }
     return body;
   }
-  el('connect').addEventListener('click', async () => {
-    ownerToken = el('token').value.trim();
-    if (!ownerToken) { message('authStatus', 'Enter the owner token first.'); return; }
+  async function connectOwner(token, restoring = false) {
+    if (!token) { message('authStatus', 'Enter the owner token first.'); return; }
+    const attempt = ++connectionAttempt;
+    ownerToken = token;
+    el('connect').disabled = true;
+    message('authStatus', restoring ? 'Reconnecting...' : 'Connecting...');
     try {
       const healthResponse = await fetch('/api/health');
       const health = await healthResponse.json();
+      if (attempt !== connectionAttempt) return;
       if (!healthResponse.ok || !health.databaseConfigured) throw new Error('Server or database is not ready yet.');
       await api('/api/owner/session');
-      el('providerPanel').classList.remove('hidden');
-      el('reviewPanel').classList.remove('hidden');
-      el('auditPanel').classList.remove('hidden');
-      el('directoryPanel').classList.remove('hidden');
-      el('importPanel').classList.remove('hidden');
-      message('authStatus', 'Connected. Owner authorization accepted.');
+      if (attempt !== connectionAttempt) return;
+      const remembered = saveToken(token);
+      el('token').value = '';
+      panels.slice(0,5).forEach(id => el(id).classList.remove('hidden'));
+      message('authStatus', remembered ? 'Connected. This browser will reconnect automatically.' : 'Connected, but this browser could not save the token. You may need to enter it again.');
       el('loadReviewQueue').click();
       loadDirectoryQueue();
     } catch (error) {
+      if (attempt !== connectionAttempt) return;
       ownerToken = '';
-      message('authStatus', error.message === 'Owner authorization required.' ? 'Access denied. Check the token and try again.' : error.message);
-    }
+      panels.forEach(id => el(id).classList.add('hidden'));
+      if (error.status === 401) {
+        const removed = forgetToken();
+        message('authStatus', removed ? 'Access denied. Enter the current owner token and connect again.' : 'Access denied. This browser could not clear the saved token; clear site data and try again.');
+      } else message('authStatus', 'Could not connect. ' + error.message + (restoring ? ' Your saved token was kept; try again when the service is ready.' : ''));
+    } finally { if (attempt === connectionAttempt) el('connect').disabled = false; }
+  }
+  el('connect').addEventListener('click', () => connectOwner(el('token').value.trim() || readSavedToken()));
+  el('forgetToken').addEventListener('click', () => {
+    ++connectionAttempt;
+    ownerToken = '';
+    currentProviderId = '';
+    el('token').value = '';
+    el('connect').disabled = false;
+    panels.forEach(id => el(id).classList.add('hidden'));
+    const removed = forgetToken();
+    message('authStatus', removed ? 'Signed out. The saved token was removed from this browser.' : 'Signed out, but this browser could not remove the saved token. Clear this site’s browser data.');
   });
   el('importProviders').addEventListener('click',async()=>{
     try{
@@ -436,6 +461,8 @@
       message('fareStatus', 'Fare saved. It is pending moderation and will not appear publicly until approved.');
     } catch (error) { message('fareStatus', error.message); }
   });
+  const savedToken = readSavedToken();
+  if (savedToken) connectOwner(savedToken, true);
 })();
 </script>
 </body>
