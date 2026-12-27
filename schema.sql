@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS providers (
  phone TEXT, website TEXT, booking_url TEXT, service_area TEXT NOT NULL, description TEXT,
  active BOOLEAN NOT NULL DEFAULT FALSE, verified BOOLEAN NOT NULL DEFAULT FALSE,
  verification_notes TEXT, moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK(moderation_status IN ('pending','approved','rejected','suspended')),
- moderation_note TEXT, rejection_reason TEXT, verified_at TIMESTAMPTZ, directory_source_url TEXT,
+ moderation_note TEXT, rejection_reason TEXT, verified_at TIMESTAMPTZ, directory_source_url TEXT,\n directory_check_status TEXT NOT NULL DEFAULT 'not_checked' CHECK(directory_check_status IN ('not_checked','reachable','changed','unreachable','needs_manual_review')),\n last_directory_checked_at TIMESTAMPTZ, next_directory_check_at TIMESTAMPTZ, directory_check_note TEXT,
  duplicate_review_status TEXT NOT NULL DEFAULT 'clear' CHECK(duplicate_review_status IN ('clear','needs_review','confirmed_duplicate')),
  suspected_duplicate_of UUID REFERENCES providers(id) ON DELETE SET NULL,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -20,7 +20,7 @@ ALTER TABLE providers ADD COLUMN IF NOT EXISTS last_reviewed_at TIMESTAMPTZ;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS next_review_at TIMESTAMPTZ;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS duplicate_review_status TEXT NOT NULL DEFAULT 'clear';
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS suspected_duplicate_of UUID REFERENCES providers(id) ON DELETE SET NULL;
-ALTER TABLE providers ADD COLUMN IF NOT EXISTS directory_source_url TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS directory_source_url TEXT;\nALTER TABLE providers ADD COLUMN IF NOT EXISTS directory_check_status TEXT NOT NULL DEFAULT 'not_checked';\nALTER TABLE providers ADD COLUMN IF NOT EXISTS last_directory_checked_at TIMESTAMPTZ;\nALTER TABLE providers ADD COLUMN IF NOT EXISTS next_directory_check_at TIMESTAMPTZ;\nALTER TABLE providers ADD COLUMN IF NOT EXISTS directory_check_note TEXT;\nCREATE INDEX IF NOT EXISTS providers_directory_check_due_idx ON providers(next_directory_check_at) WHERE active=TRUE AND moderation_status='approved';
 
 CREATE TABLE IF NOT EXISTS provider_fares (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
