@@ -353,7 +353,7 @@ const approvedLocationFill = [
  ['1f2f6f84-cc62-43e6-8e10-ba5072a78bc4','High Society Limousine','Reno','NV'],
  ['f98f3c01-9e09-438b-b694-620375da79a7','Legacy Limousine','Trenton','NJ'],
  ['57e73902-eb83-4baf-96ce-b45feca4494a','Mears Connect','Orlando','FL'],
- ['5ef085b4-157e-4c96-8807-82fc2fa89756','North Lake Tahoe Express','Truckee','CA'],
+ ['5ef085b4-157a-4c96-8807-82fc2fa89756','North Lake Tahoe Express','Truckee','CA'],
  ['36e567be-4b0c-46dd-8d26-e6f2b454de1a','Reno-Sparks Cab','Reno','NV'],
  ['e3ca2d41-081a-4cb1-b76e-68c3243d1665','State Shuttle','Lake Hopatcong','NJ'],
  ['da6499e2-5677-48b4-8edc-f73b75d68341','Super Trans','Bensalem','PA'],
