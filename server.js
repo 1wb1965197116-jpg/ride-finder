@@ -401,6 +401,20 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
   res.status(201).json({created:imported.length,updated:updated.length,ambiguous,skipped:ambiguous.length,imported:imported.length,pending:imported.length,flagged_duplicates:imported.filter(x=>x.possible_duplicate).length,providers:imported,updated_providers:updated,note:'New providers remain pending; existing providers retain their moderation and verification state.'});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});if(!e.code)return res.status(400).json({error:e.message});next(e);}finally{client.release();}
 });
+app.delete('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{
+ const id=req.params.id;
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return res.status(404).json({error:'Provider not found.'});
+ if(req.body?.confirm_id!==id)return res.status(400).json({error:'Confirm the exact provider ID before deletion.'});
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const result=await client.query('DELETE FROM providers WHERE id=$1 RETURNING id,name,city,state_code,moderation_status',[id]);
+  if(!result.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'Provider not found.'});}
+  const provider=result.rows[0];
+  await audit(client,'delete','provider',provider.id,{name:provider.name,city:provider.city,state_code:provider.state_code,moderation_status:provider.moderation_status});
+  await client.query('COMMIT');res.json({deleted:true,provider});
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});next(e);}finally{client.release();}
+});
 app.put('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const p=normalizeProvider(req.body);

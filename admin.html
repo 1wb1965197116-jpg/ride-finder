@@ -333,10 +333,17 @@
         const suspend = document.createElement('button');
         suspend.type='button'; suspend.className='secondary'; suspend.textContent='Suspend provider';
         suspend.addEventListener('click', async()=>{ try { await api('/api/owner/providers/'+encodeURIComponent(p.id)+'/moderation',{method:'PATCH',body:JSON.stringify({status:'suspended',note:'Owner suspended pending review.'})}); el('loadProviders').click(); } catch(e){message('providerInventory',e.message);} });
+        const deleteButton = document.createElement('button');
+        deleteButton.type='button'; deleteButton.className='secondary'; deleteButton.textContent='Delete provider';
+        deleteButton.addEventListener('click', async()=>{
+          const details='Name: '+p.name+'\nCity: '+(p.city||'not listed')+'\nState: '+(p.state_code||'not listed')+'\nModeration: '+p.moderation_status+'\nID: '+p.id;
+          if(!confirm('Permanently delete this exact provider? Its fare history and directory checks will also be permanently deleted.\n\n'+details))return;
+          try {const result=await api('/api/owner/providers/'+encodeURIComponent(p.id),{method:'DELETE',body:JSON.stringify({confirm_id:p.id})}); if(!result.deleted)throw Error('Deletion was not confirmed.'); message('providerStatus','Deleted '+result.provider.name+' · ID '+result.provider.id+'.'); if(currentProviderId===p.id)currentProviderId=''; el('loadProviders').click();el('loadReviewQueue').click();} catch(e){message('providerInventory',e.message);}
+        });
         const historyButton = document.createElement('button');
         historyButton.type='button'; historyButton.className='secondary'; historyButton.textContent='View fare history';
         historyButton.addEventListener('click', async()=>{ try { const data=await api('/api/owner/providers/'+encodeURIComponent(p.id)+'/fares'); const panel=document.createElement('div'); panel.className='status fare-history'; panel.textContent='Fare history: '+data.fares.length+' record(s).'; data.fares.forEach(f=>{const row=document.createElement('p');row.textContent=(Number(f.amount_cents)/100).toFixed(2)+' '+f.currency+' · '+f.fare_label+' · '+(f.vehicle_class||'unspecified')+' · '+f.min_passengers+'–'+(f.passenger_capacity??'unlimited')+' passengers'+(f.wheelchair_spaces!=null?' · '+f.wheelchair_spaces+' wheelchair spaces':'')+(f.boarding_method?' · boarding: '+f.boarding_method:'')+' · '+f.moderation_status+' · '+new Date(f.created_at).toLocaleString();panel.append(row);if(f.moderation_status!=='approved'){const b=document.createElement('button');b.type='button';b.textContent='Approve fare';b.addEventListener('click',async()=>{try{await api('/api/owner/fares/'+encodeURIComponent(f.id)+'/moderation',{method:'PATCH',body:JSON.stringify({status:'approved',verified:true,note:'Owner checked source and conditions.'})});historyButton.click();}catch(e){message('providerInventory',e.message);}});panel.append(b);}});item.append(panel); } catch(e){message('providerInventory',e.message);} });
-        item.append(title, detail, edit, approve, suspend, historyButton);
+        item.append(title, detail, edit, approve, suspend, historyButton, deleteButton);
         box.append(item);
         providerCards.push({card:item,provider:p});
       });

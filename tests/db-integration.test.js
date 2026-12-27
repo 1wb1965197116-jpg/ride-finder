@@ -68,6 +68,16 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     });
     assert.equal(approved.status, 200);
 
+    // Delete requires owner authorization, explicit exact-ID confirmation, and preserves unrelated records.
+    const deleteRecord=await pool.query("INSERT INTO providers(name,category,service_area,country_code,city,state_code,moderation_status) VALUES ('Delete Test','taxi','Test','US','Reno','NV','approved') RETURNING id");
+    const deleteId=deleteRecord.rows[0].id, deleteUrl=`${base}/api/owner/providers/${deleteId}`;
+    let deleted=await fetch(deleteUrl,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({confirm_id:deleteId})}); assert.equal(deleted.status,401);
+    deleted=await fetch(deleteUrl,{method:'DELETE',headers,body:JSON.stringify({confirm_id:providerId})}); assert.equal(deleted.status,400);
+    deleted=await fetch(deleteUrl,{method:'DELETE',headers,body:JSON.stringify({confirm_id:deleteId})}); assert.equal(deleted.status,200);
+    const deletedBody=await deleted.json(); assert.equal(deletedBody.deleted,true); assert.equal(deletedBody.provider.id,deleteId); assert.equal(deletedBody.provider.name,'Delete Test');
+    deleted=await fetch(deleteUrl,{method:'DELETE',headers,body:JSON.stringify({confirm_id:deleteId})}); assert.equal(deleted.status,404);
+    assert.equal((await pool.query('SELECT count(*)::int n FROM providers WHERE id=$1',[providerId])).rows[0].n,1);
+
     const row = { name:'  ci integration taxi ', category:'taxi', service_area:'Jersey City, NJ', country_code:'US', state_code:'NJ', city:'Jersey City', directory_source_url:'https://ci-taxi.example/directory' };
     const postImport = providers => fetch(`${base}/api/owner/providers/import`, {method:'POST',headers,body:JSON.stringify({providers})});
     // A unique unlocated approved record receives its first location without changing protected fields.
