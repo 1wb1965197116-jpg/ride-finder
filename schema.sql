@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS providers (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
  name TEXT NOT NULL CHECK(length(name) BETWEEN 2 AND 160),
  category TEXT NOT NULL CHECK(category IN ('taxi','rideshare','van','shuttle','limousine','private_driver','airport','accessible','other')),
- phone TEXT, website TEXT, booking_url TEXT, service_area TEXT NOT NULL, description TEXT,
+ phone TEXT, website TEXT, booking_url TEXT, service_area TEXT NOT NULL, country_code CHAR(2) NOT NULL DEFAULT 'US', state_code CHAR(2), city TEXT, postal_code TEXT, description TEXT,
  active BOOLEAN NOT NULL DEFAULT FALSE, verified BOOLEAN NOT NULL DEFAULT FALSE,
  verification_notes TEXT, moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK(moderation_status IN ('pending','approved','rejected','suspended')),
  moderation_note TEXT, rejection_reason TEXT, verified_at TIMESTAMPTZ, directory_source_url TEXT,
@@ -27,6 +27,11 @@ ALTER TABLE providers ADD COLUMN IF NOT EXISTS directory_check_status TEXT NOT N
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS last_directory_checked_at TIMESTAMPTZ;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS next_directory_check_at TIMESTAMPTZ;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS directory_check_note TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS country_code CHAR(2) NOT NULL DEFAULT 'US';
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS state_code CHAR(2);
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS city TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS postal_code TEXT;
+CREATE INDEX IF NOT EXISTS providers_geo_search_idx ON providers(country_code,state_code,city,postal_code);
 CREATE INDEX IF NOT EXISTS providers_directory_check_due_idx ON providers(next_directory_check_at) WHERE active=TRUE AND moderation_status='approved';
 
 CREATE TABLE IF NOT EXISTS provider_fares (
