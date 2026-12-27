@@ -23,6 +23,8 @@ const pool = process.env.DATABASE_URL ? new Pool({
 const categories = new Set(['taxi','rideshare','van','shuttle','limousine','private_driver','airport','accessible','other']);
 const vehicleClasses = new Set(['sedan','premium','suv','xl','van','minibus','wheelchair_accessible','other']);
 const moderationStates = new Set(['pending','approved','rejected','suspended']);
+const directoryCheckStates = new Set(['reachable','changed','unreachable','needs_manual_review']);
+const validDirectoryCheckStatus = value => directoryCheckStates.has(value);
 const clean = (v, n=500) => typeof v === 'string' ? v.trim().slice(0,n) : '';
 const normalizeMatchText = v => clean(v,500).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const normalizePhone = v => clean(v,40).replace(/\D/g,'');
@@ -118,7 +120,7 @@ app.get('/api/owner/review-queue',requireDb,requireAdmin,async(req,res,next)=>{
 app.patch('/api/owner/providers/:id/directory-check',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const status=clean(req.body.status,30),note=clean(req.body.note,1000);
-  if(!['reachable','changed','unreachable','needs_manual_review'].includes(status))return res.status(400).json({error:'Choose reachable, changed, unreachable, or needs_manual_review.'});
+  if(!validDirectoryCheckStatus(status))return res.status(400).json({error:'Choose reachable, changed, unreachable, or needs_manual_review.'});
   if(status!=='reachable'&&!note)return res.status(400).json({error:'Add a note describing the issue or what needs manual review.'});
   const days=status==='reachable'?30:status==='needs_manual_review'?7:0;
   const r=await pool.query(`UPDATE providers SET directory_check_status=$1,last_directory_checked_at=NOW(),next_directory_check_at=CASE WHEN $1='reachable' THEN NOW()+INTERVAL '30 days' WHEN $1='needs_manual_review' THEN NOW()+INTERVAL '7 days' ELSE NULL END,directory_check_note=$2,moderation_status=CASE WHEN $1 IN ('changed','unreachable') THEN 'suspended' ELSE moderation_status END,active=CASE WHEN $1 IN ('changed','unreachable') THEN FALSE ELSE active END,verified=CASE WHEN $1 IN ('changed','unreachable') THEN FALSE ELSE verified END,updated_at=NOW() WHERE id=$3 RETURNING *`,[status,note||null,req.params.id]);
@@ -261,4 +263,4 @@ app.get('/admin',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.get('/admin.html',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.use((err,req,res,next)=>{console.error('Request failed:',err.message);res.status(500).json({error:'An unexpected server error occurred.'});});
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))app.listen(port,'0.0.0.0',()=>console.log('Ride Finder Pro listening on '+port));
-export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness};
+export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness,validDirectoryCheckStatus};
