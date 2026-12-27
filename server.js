@@ -351,6 +351,7 @@ const approvedLocationFill = [
  ['4dbecee2-6454-447e-8af4-89d6d65fd990','GO Airlink NYC','New York','NY'],
  ['9c2a304d-48c6-4247-bdb5-415f0e3e7509','Happy Limousine','Orlando','FL'],
  ['1f2f6f84-cc62-43e6-8e10-ba5072a78bc4','High Society Limousine','Reno','NV'],
+ ['f98f3c01-9e09-438b-b694-620375da79a7','Legacy Limousine','Trenton','NJ'],
  ['57e73902-eb83-4baf-96ce-b45feca4494a','Mears Connect','Orlando','FL'],
  ['5ef085b4-157e-4c96-8807-82fc2fa89756','North Lake Tahoe Express','Truckee','CA'],
  ['36e567be-4b0c-46dd-8d26-e6f2b454de1a','Reno-Sparks Cab','Reno','NV'],
@@ -375,7 +376,7 @@ app.post('/api/owner/providers/fill-known-locations',requireDb,requireAdmin,asyn
    await audit(client,'fill_known_location','provider',id,{city,state_code:state});
    results.push({id,name:row.name,status:'updated',city,state_code:state});
   }
-  await client.query('COMMIT');res.json({results,legacy:'Legacy Limousine was not changed; its business city needs the owner’s decision.'});
+  await client.query('COMMIT');res.json({results});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});next(e);}finally{client.release();}
 });
 app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next)=>{

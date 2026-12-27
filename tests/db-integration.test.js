@@ -50,10 +50,10 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     const fillUrl=`${base}/api/owner/providers/fill-known-locations`;
     assert.equal((await fetch(fillUrl,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
     const fillResponse=await fetch(fillUrl,{method:'POST',headers,body:'{}'}); assert.equal(fillResponse.status,200);const fill=await fillResponse.json();
-    assert.equal(fill.results.length,12);assert.equal(fill.results[0].status,'updated');assert.match(fill.results[1].reason,/already set/);assert.match(fill.results[2].reason,/Name does not match/);assert.match(fill.results[3].reason,/not found/);assert.match(fill.legacy,/not changed/);
+    assert.equal(fill.results.length,13);assert.equal(fill.results[0].status,'updated');assert.match(fill.results[1].reason,/already set/);assert.match(fill.results[2].reason,/Name does not match/);assert.equal(fill.results[3].status,'updated');assert.match(fill.results[4].reason,/not found/);
     const protectedRows=await pool.query('SELECT id,city,state_code,moderation_status,active,verified FROM providers WHERE id=ANY($1::uuid[])',[targets.map(x=>x[0])]);
     const updated=protectedRows.rows.find(x=>x.id===targets[0][0]);assert.equal(updated.city,'New York');assert.equal(updated.state_code,'NY');assert.equal(updated.moderation_status,'approved');assert.equal(updated.active,true);assert.equal(updated.verified,true);
-    const legacy=protectedRows.rows.find(x=>x.id===targets[3][0]);assert.equal(legacy.city,null);assert.equal(legacy.state_code,null);
+    const legacy=protectedRows.rows.find(x=>x.id===targets[3][0]);assert.equal(legacy.city,'Trenton');assert.equal(legacy.state_code,'NJ');assert.equal(legacy.moderation_status,'approved');assert.equal(legacy.verified,true);
     const again=await (await fetch(fillUrl,{method:'POST',headers,body:'{}'})).json();assert.equal(again.results[0].status,'skipped');
     await pool.query('TRUNCATE provider_directory_checks, provider_fares, providers, admin_audit_log RESTART IDENTITY CASCADE');
 

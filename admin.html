@@ -78,8 +78,8 @@
     <div id="importStatusSummary" class="status" role="status" aria-live="polite">No import submitted.</div>
   <section id="importPanel" class="panel hidden">
     <h2>Fill known provider locations</h2>
-    <p>Fills city and state for 12 specified provider IDs only when both are empty. Existing values are never overwritten. Legacy Limousine is excluded pending your decision.</p>
-    <button id="fillKnownLocations" type="button">Fill the 12 known locations</button>
+    <p>Fills city and state for 13 specified provider IDs only when both are empty. Existing values are never overwritten.</p>
+    <button id="fillKnownLocations" type="button">Fill the 13 known locations</button>
     <div id="fillKnownStatus" class="status" role="status" aria-live="polite">Not submitted.</div>
     <h2>Import nationwide provider listings</h2>
     <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Add country_code (default US), state_code, city, and postal_code to make nationwide filtering precise. Imports are limited to 100 records. When more than one record shares a name and country, the row is skipped for inventory review, even if locations differ. Otherwise matching city or state updates the record; conflicting locations are separate. A unique existing name with no city or state can be updated when the new row supplies a location. Unclear matches are skipped. Omitted or empty fields are kept. New records enter pending moderation and possible duplicates are flagged.</p>
@@ -288,7 +288,7 @@
     try{
       const result=await api('/api/owner/providers/fill-known-locations',{method:'POST',body:'{}'});
       if(!Array.isArray(result.results))throw Error('Unexpected server response');
-      message('fillKnownStatus',result.results.map(r=>r.name+' ['+r.id+']: '+(r.status==='updated'?'Updated to '+r.city+', '+r.state_code:r.reason)).join('\n')+'\n'+result.legacy);
+      message('fillKnownStatus',result.results.map(r=>r.name+' ['+r.id+']: '+(r.status==='updated'?'Updated to '+r.city+', '+r.state_code:r.reason)).join('\n'));
       el('loadProviders').click();
     }catch(e){message('fillKnownStatus',e.status===401?'Owner access rejected. Unlock and try again.': 'Result unknown: '+e.message+'. Check inventory before retrying.');}
     finally{button.disabled=false;}
