@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, validDirectoryCheckStatus } from '../server.js';
+import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, fareComparability, validDirectoryCheckStatus } from '../server.js';
 
 test('normalizes a valid provider record', () => {
   const provider = normalizeProvider({
@@ -56,4 +56,25 @@ test('rejects malformed structured provider location fields',()=>{
   assert.throws(()=>normalizeProvider({name:'Bad State Taxi',category:'taxi',service_area:'US',state_code:'New Jersey'}));
   assert.throws(()=>normalizeProvider({name:'Bad Country Taxi',category:'taxi',service_area:'US',country_code:'USA'}));
   assert.throws(()=>normalizeProvider({name:'Bad Postal Taxi',category:'taxi',service_area:'US',postal_code:'!'}));
+});
+
+test('ranks only fares with confirmed passenger, luggage, vehicle and route details as comparable',()=>{
+ const requirements={passengers:4,bags:3,vehicle_class:'van',pickup:'Jersey City, NJ',destination:'Newark Airport'};
+ const complete=fareComparability({passenger_capacity:6,luggage_capacity:4,vehicle_class:'van',pickup_area:'Jersey City, NJ',destination_area:'Newark Airport'},requirements);
+ assert.equal(complete.comparable,true);
+ assert.equal(complete.route_status,'route_specific');
+ const unknown=fareComparability({passenger_capacity:null,luggage_capacity:null,vehicle_class:null,pickup_area:null,destination_area:null},requirements);
+ assert.equal(unknown.comparable,false);
+ assert.deepEqual(unknown.reasons,['passenger_capacity_unconfirmed','luggage_capacity_unconfirmed','vehicle_class_unconfirmed','route_unconfirmed']);
+});
+test('flags insufficient seats and luggage rather than treating the fare as a match',()=>{
+ const result=fareComparability({passenger_capacity:3,luggage_capacity:1,vehicle_class:'van',pickup_area:'Jersey City',destination_area:'Newark'}, {passengers:4,bags:2,vehicle_class:'van',pickup:'Jersey City',destination:'Newark'});
+ assert.equal(result.comparable,false);
+ assert.ok(result.reasons.includes('insufficient_passenger_capacity'));
+ assert.ok(result.reasons.includes('insufficient_luggage_capacity'));
+});
+test('does not require route-specific fare when no trip route was supplied',()=>{
+ const result=fareComparability({passenger_capacity:4,luggage_capacity:2,vehicle_class:'suv'}, {passengers:2,bags:1});
+ assert.equal(result.comparable,true);
+ assert.equal(result.route_status,'general_rate');
 });
