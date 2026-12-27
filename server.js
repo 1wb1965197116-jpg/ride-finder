@@ -148,9 +148,9 @@ app.post('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
   const existing=await client.query("SELECT id,name,category,phone,website,service_area FROM providers WHERE moderation_status<>'rejected' AND duplicate_review_status<>'confirmed_duplicate' ORDER BY created_at DESC LIMIT 1000");
   const matches=existing.rows.map(row=>({row,match:duplicateScore(p,row)})).filter(x=>x.match.score>=5).sort((a,b)=>b.match.score-a.match.score);
   const suspected=matches[0]||null;
-  const r=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status)
-   VALUES($1,$2,$3,$4,$5,$6,$7,'pending',FALSE,FALSE,$8,$9,$10) RETURNING *`,
-   [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,suspected?.row.id||null,suspected?'needs_review':'clear']);
+  const r=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status,directory_source_url)
+   VALUES($1,$2,$3,$4,$5,$6,$7,'pending',FALSE,FALSE,$8,$9,$10,$11) RETURNING *`,
+   [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,suspected?.row.id||null,suspected?'needs_review':'clear',p.directory_source_url]);
   await audit(client,'create','provider',r.rows[0].id,{moderation_status:'pending'});
   await client.query('COMMIT');res.status(201).json({provider:r.rows[0],possible_duplicate:suspected?{provider_id:suspected.row.id,name:suspected.row.name,score:suspected.match.score,reasons:suspected.match.reasons}:null,note:suspected?'Possible duplicate flagged for owner review; hidden from public search until resolved.':'Provider saved pending moderation.'});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});if(!e.code)return res.status(400).json({error:e.message});next(e);}finally{client.release();}
