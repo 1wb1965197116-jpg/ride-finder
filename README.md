@@ -144,6 +144,16 @@ The public directory still displays only approved providers and approved, verifi
 
 ## Group-trip comparison
 
+- The trip screen supports parties of 1–100 passengers.
+- The API can return smaller individual vehicle fares for multi-vehicle comparison while still marking each individual fare as insufficient for the entire group when appropriate.
+- The comparison can combine up to eight distinct provider listings, subject to confirmed passenger capacity, each fare's minimum passenger requirement, requested luggage capacity, and route-specific coverage when a route is entered.
+- It shows combined published USD fare, per-passenger cost, total seats, minimum passenger count across the selected bookings, and large-bag capacity.
+- It evaluates up to 24 capacity/value candidates and has a bounded search budget to keep the mobile app responsive. When the search budget is reached, the interface warns that results may not be globally optimal.
+- Airport-transfer and accessible-transport quick actions filter the shared directory and also open a broader local web search. Selecting wheelchair-accessible transport requires the fare record to identify the wheelchair-accessible vehicle class.
+- A directory listing represents one vehicle only. The app does not assume a provider can supply multiple vehicles, and it does not guarantee same-trip booking, airport fees, accessibility features, vehicle availability, or final prices. Confirm all details directly with each provider.
+- Unknown prices and unconfirmed capacities are never treated as zero or assumed to fit.
+
+
 - The trip screen can compare one suitable vehicle against combinations of up to four different provider listings.
 - It shows combined verified USD fare and cost per passenger, plus total published passenger and large-bag capacity.
 - Multi-vehicle options are only built from fares that have confirmed seat capacity, the requested luggage capacity, and route-specific coverage when pickup or destination is entered.
