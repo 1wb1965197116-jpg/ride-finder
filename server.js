@@ -335,8 +335,8 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
    const p=normalizeProvider(records[i]);
    if(!p.directory_source_url)throw Error('Every imported provider needs a directory_source_url. Row '+(i+1)+'.');
    const match=known.map(row=>({row,match:duplicateScore(p,row)})).filter(x=>x.match.score>=5).sort((a,b)=>b.match.score-a.match.score)[0]||null;
-   const ins=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status,directory_source_url)
-    VALUES($1,$2,$3,$4,$5,$6,$7,'pending',FALSE,FALSE,$8,$9,$10,$11) RETURNING id,name,category,service_area,moderation_status,duplicate_review_status`,
+   const ins=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,country_code,state_code,city,postal_code,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status,directory_source_url)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',FALSE,FALSE,$12,$13,$14,$15) RETURNING id,name,category,service_area,moderation_status,duplicate_review_status`,
     [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,p.verification_notes,match?.row.id||null,match?'needs_review':'clear',p.directory_source_url]);
    const record=ins.rows[0]; imported.push({...record,possible_duplicate:match?{provider_id:match.row.id,name:match.row.name,score:match.match.score,reasons:match.match.reasons}:null});
    known.push({id:record.id,name:p.name,category:p.category,phone:p.phone,website:p.website,service_area:p.service_area});
