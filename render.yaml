@@ -1,5 +1,5 @@
-# Backend + static frontend served by the Node.js web service.
-# Deployment is intentionally disabled until the owner approves hosting and database costs.
+# Backend + static frontend served by the existing Render web service.
+# GitHub pushes to the configured branch should trigger automatic deployment.
 services:
   - type: web
     name: ride-finder-pro
@@ -8,7 +8,7 @@ services:
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /api/health
-    autoDeploy: false
+    autoDeploy: true
     envVars:
       - key: NODE_VERSION
         value: "22"
