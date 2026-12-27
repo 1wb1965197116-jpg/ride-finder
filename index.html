@@ -73,7 +73,47 @@ $('destination').addEventListener('input',()=>{state.destination=$('destination'
 $('passengers').addEventListener('change',persist);$('bags').addEventListener('change',persist);
 $('clearPickup').onclick=()=>{state.pickup='';state.coords=null;$('pickup').value='';persist();status('Pickup cleared. Enter a pickup address or use current location.')};
 $('locate').onclick=()=>{const b=$('locate');if(!navigator.geolocation){status('Location is not supported in this browser. Enter pickup manually.');return}b.disabled=true;status('Requesting your location…');navigator.geolocation.getCurrentPosition(pos=>{state.coords={lat:pos.coords.latitude,lon:pos.coords.longitude};state.pickup='Current location';$('pickup').value='Current location';persist();b.disabled=false;status('Current location captured for this trip. No background tracking is active.')},err=>{b.disabled=false;status(err.code===1?'Location permission denied. Enable location permission for this site or enter pickup manually.':'Could not get location. Enter pickup manually and try again.')},{enableHighAccuracy:true,timeout:15000,maximumAge:0})};
-$('searchDestination').onclick=async()=>{const q=$('destination').value.trim();if(!q){status('Enter a destination first.');return}const b=$('searchDestination');b.disabled=true;$('destinationResults').textContent='Searching destinations…';try{const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q='+encodeURIComponent(q+($('pickup').value?', near '+$('pickup').value:''));const res=await fetch(url,{headers:{Accept:'application/json'}});if(!res.ok)throw Error('Search service unavailable');const items=await res.json();const out=$('destinationResults');out.replaceChildren();if(!items.length){out.textContent='No results. Try a fuller address or place name.';return}items.forEach(item=>{const x=document.createElement('button');x.className='result';x.textContent=item.display_name;x.onclick=()=>{state.dest={lat:item.lat,lon:item.lon,label:item.display_name};state.destination=item.display_name;$('destination').value=item.display_name;persist();out.replaceChildren();status('Destination selected. Open a ride app to confirm the trip and live fare.');appLinks()};out.append(x)})}catch(e){$('destinationResults').textContent='Destination search failed. You can still enter the destination manually and open Uber or Lyft.'}finally{b.disabled=false}};
+$('searchDestination').onclick=async()=>{
+ const q=$('destination').value.trim();
+ if(!q){status('Enter a destination first.');return}
+ const b=$('searchDestination'),out=$('destinationResults');
+ b.disabled=true;out.textContent='Searching destination…';status('Looking up the destination.');
+ try{
+  const queries=[q];
+  if(/\\bjfk\\b|kennedy/i.test(q))queries.push('John F Kennedy International Airport, Queens, New York, USA','JFK Airport, Queens, New York, USA');
+  const normalized=q.replace(/\\s+/g,' ').replace(/,\\s*/g,', ');
+  if(normalized!==q)queries.push(normalized);
+  let items=[];
+  for(const candidate of [...new Set(queries)]){
+   const url='https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q='+encodeURIComponent(candidate);
+   const res=await fetch(url,{headers:{Accept:'application/json'}});
+   if(!res.ok)throw Error('Search service returned HTTP '+res.status);
+   const found=await res.json();
+   if(Array.isArray(found)&&found.length){items=found;break}
+  }
+  out.replaceChildren();
+  if(!items.length){
+   out.textContent='No destination match was found. Try “John F Kennedy International Airport, Queens, NY” or enter the destination manually.';
+   status('Destination lookup found no match. Your pickup was not used to narrow the search.');
+   return;
+  }
+  items.forEach(item=>{
+   const x=document.createElement('button');x.className='result';x.textContent=item.display_name;
+   x.onclick=()=>{
+    state.dest={lat:item.lat,lon:item.lon,label:item.display_name};
+    state.destination=item.display_name;$('destination').value=item.display_name;
+    persist();out.replaceChildren();
+    status('Destination selected. Open a ride app to confirm the trip and live fare.');
+    appLinks();
+   };
+   out.append(x);
+  });
+  status('Choose the correct destination from the results.');
+ }catch(e){
+  out.textContent='Destination search is temporarily unavailable. Check your connection, or enter the destination manually and use the ride-app links.';
+  status('Destination lookup could not reach the map search service.');
+ }finally{b.disabled=false}
+};
 function renderGroupComparison(providers){
  const box=$('groupComparison');box.replaceChildren();
  const passengers=Number($('passengers').value),bags=Number($('bags').value);
