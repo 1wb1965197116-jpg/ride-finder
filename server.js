@@ -46,6 +46,16 @@ function fareComparability(fare, requirements={}) {
  if(routeRequested&&!routeSpecific) reasons.push('route_unconfirmed');
  return {comparable:reasons.length===0,reasons,route_status:routeSpecific?'route_specific':'general_rate'};
 }
+function airportFareCost(fare) {
+ const keys=['airport_fee_status','parking_fee_status','toll_fee_status'];
+ if(keys.some(k=>!['included','excluded','not_applicable'].includes(fare?.[k])))return null;
+ let total=Number(fare.amount_cents);
+ if(!Number.isSafeInteger(total)||total<0)return null;
+ for(const [s,a] of [['airport_fee_status','airport_fee_cents'],['parking_fee_status','parking_fee_cents'],['toll_fee_status','toll_fee_cents']]){
+  if(fare[s]==='excluded'){if(!Number.isSafeInteger(Number(fare[a]))||Number(fare[a])<0)return null;total+=Number(fare[a]);}
+ }
+ return Number.isSafeInteger(total)?total:null;
+}
 function accessibleVehicleFit(fare, wheelchairSpaces=1) {
  if(!Number.isInteger(wheelchairSpaces)||wheelchairSpaces<1||wheelchairSpaces>8)return false;
  return fare?.vehicle_class==='wheelchair_accessible'&&Number.isInteger(fare.wheelchair_spaces)&&fare.wheelchair_spaces>=wheelchairSpaces&&['ramp','lift'].includes(fare.boarding_method);
@@ -137,7 +147,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
    SELECT p.id,p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,
           p.moderation_status,p.verified,
           f.id AS fare_id,f.amount_cents,f.currency,f.fare_label,f.passenger_capacity,
-          f.min_passengers,f.vehicle_class,f.luggage_capacity,f.wheelchair_spaces,f.boarding_method,f.pickup_area,f.destination_area,f.effective_at,f.expires_at,
+          f.min_passengers,f.vehicle_class,f.luggage_capacity,f.wheelchair_spaces,f.boarding_method,f.airport_fee_status,f.airport_fee_cents,f.parking_fee_status,f.parking_fee_cents,f.toll_fee_status,f.toll_fee_cents,f.meet_greet_status,f.flight_tracking_status,f.pickup_area,f.destination_area,f.effective_at,f.expires_at,
           CASE WHEN f.amount_cents IS NULL THEN NULL
                WHEN f.min_passengers IS NOT NULL AND f.passenger_capacity IS NOT NULL
                THEN f.amount_cents::numeric / GREATEST(1,$5)
@@ -153,7 +163,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
           CASE WHEN f.pickup_area IS NOT NULL AND f.destination_area IS NOT NULL THEN 'route_specific' ELSE 'general_rate' END AS route_status
    FROM providers p
    LEFT JOIN LATERAL (
-    SELECT id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,wheelchair_spaces,boarding_method,pickup_area,destination_area,effective_at,expires_at
+    SELECT id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,wheelchair_spaces,boarding_method,airport_fee_status,airport_fee_cents,parking_fee_status,parking_fee_cents,toll_fee_status,toll_fee_cents,meet_greet_status,flight_tracking_status,pickup_area,destination_area,effective_at,expires_at
     FROM provider_fares
     WHERE provider_id=p.id AND verified=TRUE AND moderation_status='approved'
       AND currency='USD' AND source_url IS NOT NULL AND expires_at IS NOT NULL AND expires_at>NOW() AND expires_at<=NOW()+INTERVAL '30 days' AND effective_at>=NOW()-INTERVAL '30 days'
@@ -336,6 +346,17 @@ app.post('/api/owner/providers/:id/fares',requireDb,requireAdmin,async(req,res,n
   const vehicle=clean(req.body.vehicle_class,40)||null, source=req.body.source_url?safeUrl(req.body.source_url):null;
   const wheelchairSpaces=req.body.wheelchair_spaces==null?null:Number(req.body.wheelchair_spaces);
   const boardingMethod=clean(req.body.boarding_method,20)||null;
+  const airportFeeStatus=clean(req.body.airport_fee_status||'unknown',20),airportFee=req.body.airport_fee_cents==null||req.body.airport_fee_cents===''?null:Number(req.body.airport_fee_cents);
+  const parkingFeeStatus=clean(req.body.parking_fee_status||'unknown',20),parkingFee=req.body.parking_fee_cents==null||req.body.parking_fee_cents===''?null:Number(req.body.parking_fee_cents);
+  const tollFeeStatus=clean(req.body.toll_fee_status||'unknown',20),tollFee=req.body.toll_fee_cents==null||req.body.toll_fee_cents===''?null:Number(req.body.toll_fee_cents);
+  const meetGreetStatus=clean(req.body.meet_greet_status||'unknown',20),flightTrackingStatus=clean(req.body.flight_tracking_status||'unknown',20);
+  const feeStatuses=['included','excluded','not_applicable','unknown'];
+  for(const [status,amount,label] of [[airportFeeStatus,airportFee,'Airport pickup fee'],[parkingFeeStatus,parkingFee,'Parking fee'],[tollFeeStatus,tollFee,'Toll fee']]){
+   if(!feeStatuses.includes(status))return res.status(400).json({error:label+' status is invalid.'});
+   if(amount!==null&&(!Number.isSafeInteger(amount)||amount<0))return res.status(400).json({error:label+' must be a non-negative whole number of cents.'});
+   if(status==='excluded'&&amount===null)return res.status(400).json({error:'Enter the amount whenever a fee is excluded from the base fare.'});
+  }
+  if(!['yes','no','unknown'].includes(meetGreetStatus)||!['yes','no','unknown'].includes(flightTrackingStatus))return res.status(400).json({error:'Meet-and-greet and flight-tracking status must be yes, no, or unknown.'});
   if(!Number.isSafeInteger(amount)||amount<0)return res.status(400).json({error:'Fare must be a non-negative integer amount in cents.'});
   if(!label)return res.status(400).json({error:'Fare description is required.'});
   if(!/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'Currency must be a three-letter code.'});
@@ -351,9 +372,9 @@ app.post('/api/owner/providers/:id/fares',requireDb,requireAdmin,async(req,res,n
   const expiry=req.body.expires_at?new Date(req.body.expires_at):null;
   if(!expiry||!Number.isFinite(expiry.getTime())||expiry<=new Date())return res.status(400).json({error:'A valid future expiry date/time is required for every fare.'});
   if(expiry>new Date(Date.now()+30*86400000))return res.status(400).json({error:'Fare expiry cannot be more than 30 days away. Refresh the source regularly.'});
-  const r=await pool.query(`INSERT INTO provider_fares(provider_id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,wheelchair_spaces,boarding_method,pickup_area,destination_area,source_url,expires_at,verified,moderation_status)
-   SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'pending' FROM providers WHERE id=$1 RETURNING *`,
-   [req.params.id,amount,currency,label,capacity,minPassengers,vehicle,luggage,wheelchairSpaces,boardingMethod,clean(req.body.pickup_area,120)||null,clean(req.body.destination_area,120)||null,source,expiry,req.body.verified===true]);
+  const r=await pool.query(`INSERT INTO provider_fares(provider_id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,wheelchair_spaces,boarding_method,airport_fee_status,airport_fee_cents,parking_fee_status,parking_fee_cents,toll_fee_status,toll_fee_cents,meet_greet_status,flight_tracking_status,pickup_area,destination_area,source_url,expires_at,verified,moderation_status)
+   SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,'pending' FROM providers WHERE id=$1 RETURNING *`,
+   [req.params.id,amount,currency,label,capacity,minPassengers,vehicle,luggage,wheelchairSpaces,boardingMethod,airportFeeStatus,airportFee,parkingFeeStatus,parkingFee,tollFeeStatus,tollFee,meetGreetStatus,flightTrackingStatus,clean(req.body.pickup_area,120)||null,clean(req.body.destination_area,120)||null,source,expiry,req.body.verified===true]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
   await audit(pool,'create','fare',r.rows[0].id,{provider_id:req.params.id,moderation_status:'pending'});
   res.status(201).json({fare:r.rows[0],note:'Fare history is append-only. New fares start pending moderation and are not public until approved.'});
@@ -380,4 +401,4 @@ app.get('/admin',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.get('/admin.html',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.use((err,req,res,next)=>{console.error('Request failed:',err.message);res.status(500).json({error:'An unexpected server error occurred.'});});
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))app.listen(port,'0.0.0.0',()=>console.log('Ride Finder Pro listening on '+port));
-export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness,fareComparability,groupTripFeasible,accessibleVehicleFit,validDirectoryCheckStatus};
+export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness,fareComparability,groupTripFeasible,accessibleVehicleFit,airportFareCost,validDirectoryCheckStatus};
