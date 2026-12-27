@@ -375,6 +375,11 @@
         item.className = 'status';
         const title = document.createElement('strong');
         title.textContent = p.name + ' · ' + p.category + ' · ' + [p.city,p.state_code,p.postal_code,p.country_code].filter(Boolean).join(', ') + ' · ' + p.service_area;
+        const badge=document.createElement(p.owner_keep_badge==='original_keep'?'strong':'span');
+        if(p.owner_keep_badge==='original_keep')badge.textContent='ORIGINAL: KEEP';
+        if(p.owner_keep_badge==='owner_named_duplicate')badge.textContent='DUPLICATE: safe to delete';
+        if(p.owner_keep_badge==='suggested_keep')badge.textContent='SUGGESTED KEEP';
+        if(p.owner_keep_badge){item.append(badge);if(p.owner_keep_badge==='owner_named_duplicate'){const caution=document.createElement('p');caution.textContent='Owner-designated same-name copy. Check location and fare history before deleting: deletion also removes fare history and directory checks.';item.append(caution);}}
         const detail = document.createElement('p');
         detail.textContent = 'Moderation: ' + p.moderation_status + (p.latest_fare_amount_cents != null ? ' · Latest fare: ' + (p.latest_fare_amount_cents / 100).toFixed(2) + ' ' + p.latest_fare_currency + ' · Fare status: ' + p.latest_fare_status : ' · No fare record');
         const edit = document.createElement('button');

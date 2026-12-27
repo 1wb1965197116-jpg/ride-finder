@@ -57,6 +57,19 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     const again=await (await fetch(fillUrl,{method:'POST',headers,body:'{}'})).json();assert.equal(again.results[0].status,'skipped');
     await pool.query('TRUNCATE provider_directory_checks, provider_fares, providers, admin_audit_log RESTART IDENTITY CASCADE');
 
+    // Display-only labels use all exact-name records regardless of page or moderation filter.
+    const keepId='9c2a304d-48c6-4247-bdb5-415f0e3e7509';
+    await pool.query("INSERT INTO providers(id,name,category,service_area,country_code,moderation_status) VALUES($1,'Happy Limousine','taxi','one','US','approved')",[keepId]);
+    const duplicate=(await pool.query("INSERT INTO providers(name,category,service_area,country_code,moderation_status) VALUES('Happy Limousine','taxi','other','US','pending') RETURNING id")).rows[0].id;
+    const suggested=(await pool.query("INSERT INTO providers(name,category,service_area,country_code,phone,website,moderation_status) VALUES('Example Exact','taxi','one','US','123','https://example.org','approved') RETURNING id")).rows[0].id;
+    await pool.query("INSERT INTO providers(name,category,service_area,country_code,moderation_status) VALUES('Example Exact','taxi','two','US','pending')");
+    const labels=await (await fetch(`${base}/api/owner/providers?q=Happy&status=pending`,{headers})).json();assert.equal(labels.providers.find(p=>p.id===duplicate).owner_keep_badge,'owner_named_duplicate');
+    const originals=await (await fetch(`${base}/api/owner/providers?q=Happy&status=approved`,{headers})).json();assert.equal(originals.providers.find(p=>p.id===keepId).owner_keep_badge,'original_keep');
+    const examples=await (await fetch(`${base}/api/owner/providers?q=Example%20Exact`,{headers})).json();assert.equal(examples.providers.find(p=>p.id===suggested).owner_keep_badge,'suggested_keep');assert.equal(examples.providers.find(p=>p.id!==suggested).owner_keep_badge,null);
+    await pool.query('DELETE FROM providers WHERE id=$1',[keepId]);
+    const missingKeep=await (await fetch(`${base}/api/owner/providers?q=Happy`,{headers})).json();assert.equal(missingKeep.providers[0].owner_keep_badge,null);
+    await pool.query('TRUNCATE provider_directory_checks, provider_fares, providers, admin_audit_log RESTART IDENTITY CASCADE');
+
     // Batch loads only unique exact-name providers with no existing fares, once only.
     const seed=await pool.query("INSERT INTO providers(name,category,service_area,country_code,moderation_status,active,verified) VALUES ('North Lake Tahoe Express','shuttle','test','US','approved',true,false),('Bell Limousine','limousine','test','US','approved',true,true),('Bell Limousine','limousine','other','US','pending',false,false),('Crown Cab','taxi','test','US','approved',true,true) RETURNING id,name");
     const crown=seed.rows.find(x=>x.name==='Crown Cab');await pool.query("INSERT INTO provider_fares(provider_id,amount_cents,fare_label) VALUES($1,123,'Existing fare')",[crown.id]);
