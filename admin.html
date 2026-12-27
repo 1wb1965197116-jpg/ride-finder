@@ -24,7 +24,7 @@
 <main>
   <section class="panel">
     <h2>Owner access</h2>
-    <p>Connect with your owner token first, then choose a six-digit PIN. Your token is encrypted in this browser. Use a trusted device: someone with access to the saved data could try to guess the PIN.</p>
+    <p>Connect with your owner token first, then choose a six-digit PIN. Your token is encrypted in this browser. After unlocking, access stays open in this browser tab across reloads until you tap Lock or close the tab. Anyone with access to this unlocked tab can manage providers. Use a trusted device.</p>
     <div id="setupAccess"><div id="tokenStep"><label for="token">Owner access token</label><input id="token" type="password" autocomplete="off"><button id="connect" type="button">Connect owner token</button></div><div id="pinStep" class="hidden"><label for="setupPin">Choose a six-digit PIN</label><input id="setupPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><label for="confirmPin">Enter PIN again</label><input id="confirmPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button id="savePin" type="button">Save PIN and open admin</button></div></div>
     <div id="unlockAccess" class="hidden"><label for="unlockPin">Enter your PIN</label><input id="unlockPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button id="unlock" type="button">Unlock owner access</button></div>
     <button id="lockOwner" class="secondary hidden" type="button">Lock owner access</button><button id="forgetToken" class="secondary" type="button">Forget saved access</button>
@@ -173,6 +173,9 @@
   }
   const tokenKey = 'rideFinderOwnerVaultV1';
   const legacyKey = 'rideFinderOwnerToken';
+  const sessionKey = 'rideFinderUnlockedTabV1';
+  const importResultKey = 'rideFinderImportResultV1';
+  function importMessage(value) { message('importStatus',value); try { sessionStorage.setItem(importResultKey,value); } catch {} }
   let connectionAttempt = 0;
   const panels = ['providerPanel','reviewPanel','auditPanel','directoryPanel','importPanel','farePanel'];
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -198,6 +201,7 @@
   function lockOwner(status) {
     ++connectionAttempt;
     ownerToken=''; currentProviderId=''; locationFormVersion++;
+    try { sessionStorage.removeItem(sessionKey); } catch {}
     ['token','setupPin','confirmPin','unlockPin'].forEach(id => el(id).value='');
     el('setupAccess').classList.toggle('hidden', !!readVault());
     el('unlockAccess').classList.toggle('hidden', !readVault());
@@ -220,7 +224,8 @@
     el('setupAccess').classList.add('hidden'); el('unlockAccess').classList.add('hidden');
     el('lockOwner').classList.remove('hidden');
     panels.slice(0,5).forEach(id=>el(id).classList.remove('hidden'));
-    message('authStatus','Unlocked and connected.');
+    try { sessionStorage.setItem(sessionKey,ownerToken); } catch {}
+    message('authStatus','Unlocked and connected. Access stays open in this tab until locked or closed.');
     el('loadReviewQueue').click(); loadDirectoryQueue();
   }
   el('connect').addEventListener('click', async () => {
@@ -272,13 +277,17 @@
     catch { lockOwner('Could not remove saved access. Clear this site’s browser data.'); }
   });
   el('importProviders').addEventListener('click',async()=>{
+    const button=el('importProviders'); if(button.disabled)return; button.disabled=true;
     try{
+      if(!ownerToken)throw Error('Owner access is locked. Unlock with your PIN, then try again. No import was submitted.');
+      importMessage('Importing records…');
       const providers=JSON.parse(el('bulkProviders').value);
       if(!Array.isArray(providers))throw new Error('Paste a JSON array of provider records.');
       const result=await api('/api/owner/providers/import',{method:'POST',body:JSON.stringify({providers})});
-      message('importStatus',(result.created===0&&result.updated===0?'NO RECORDS CHANGED. ':'Import processed. ')+'Created '+result.created+', updated '+result.updated+', skipped '+result.skipped+'. '+result.flagged_duplicates+' new possible duplicates flagged for review.'+(result.ambiguous.length?' Skipped rows: '+result.ambiguous.map(x=>x.row+' ('+x.name+'): '+x.reason+(x.match_count?' '+x.match_count+' matching records; '+Object.entries(x.status_counts).map(([status,count])=>status+': '+count).join(', ')+'.':'')).join('; '):''));
+      importMessage((result.created===0&&result.updated===0?'NO RECORDS CHANGED. ':'Import processed. ')+'Created '+result.created+', updated '+result.updated+', skipped '+result.skipped+'. '+result.flagged_duplicates+' new possible duplicates flagged for review.'+(result.ambiguous.length?' Skipped rows: '+result.ambiguous.map(x=>x.row+' ('+x.name+'): '+x.reason+(x.match_count?' '+x.match_count+' matching records; '+Object.entries(x.status_counts).map(([status,count])=>status+': '+count).join(', ')+'.':'')).join('; '):''));
       if(!result.skipped)el('bulkProviders').value='';el('loadProviders').click();el('loadReviewQueue').click();
-    }catch(e){message('importStatus',e.message);}
+    }catch(e){importMessage(e.status===401?'Owner access was rejected. Unlock again before importing. No records were changed.':e.message);}
+    finally{button.disabled=false;}
   });
   function scheduleProviderSearch(){
     providerPage=1;
@@ -566,7 +575,11 @@
     } catch (error) { message('fareStatus', error.message); }
   });
   try { localStorage.removeItem(legacyKey); } catch {}
-  lockOwner(readVault() ? 'Locked. Enter your PIN to open owner access.' : 'Set up your PIN and owner token on this device.');
+  let savedSession=''; try { savedSession=sessionStorage.getItem(sessionKey)||''; const prior=sessionStorage.getItem(importResultKey); if(prior)message('importStatus',prior); } catch {}
+  if(savedSession){
+    const attempt=++connectionAttempt;
+    connectOwner(savedSession,attempt).then(ok=>{if(ok)showConnected();}).catch(()=>{if(attempt===connectionAttempt)lockOwner('Saved tab session is no longer valid. Enter your PIN to unlock.');});
+  } else lockOwner(readVault() ? 'Locked. Enter your PIN to open owner access.' : 'Set up your PIN and owner token on this device.');
 })();
 </script>
 </body>
