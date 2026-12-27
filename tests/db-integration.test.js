@@ -68,6 +68,40 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     });
     assert.equal(approved.status, 200);
 
+    const row = { name:'  ci integration taxi ', category:'taxi', service_area:'Jersey City, NJ', country_code:'US', state_code:'NJ', city:'Jersey City', directory_source_url:'https://ci-taxi.example/directory' };
+    const postImport = providers => fetch(`${base}/api/owner/providers/import`, {method:'POST',headers,body:JSON.stringify({providers})});
+    let response = await postImport([row]);
+    assert.equal(response.status,201);
+    let result = await response.json();
+    assert.equal(result.updated,1); assert.equal(result.created,0);
+    let db = await pool.query('SELECT * FROM providers WHERE id=$1',[providerId]);
+    assert.equal(db.rows[0].phone,'+1 201 555 0101');
+    assert.equal(db.rows[0].postal_code,'07302');
+    assert.equal(db.rows[0].moderation_status,'approved'); assert.equal(db.rows[0].verified,true); assert.equal(db.rows[0].active,true);
+    response = await postImport([{...row,city:'',state_code:'NJ',phone:'',postal_code:null}]);
+    result=await response.json(); assert.equal(result.updated,1);
+    db=await pool.query('SELECT * FROM providers WHERE id=$1',[providerId]);
+    assert.equal(db.rows[0].city,'Jersey City'); assert.equal(db.rows[0].phone,'+1 201 555 0101');
+    response=await postImport([{...row,city:'Miami',state_code:'FL'},{...row,city:'Miami',state_code:'FL',phone:'+1 305 555 0100'}]);
+    result=await response.json(); assert.equal(result.created,1); assert.equal(result.updated,1);
+    response=await postImport([{...row,city:undefined,state_code:undefined}]);
+    result=await response.json(); assert.equal(result.skipped,1); assert.equal(result.ambiguous[0].row,1);
+    response=await postImport([{...row,city:'Miami',state_code:'FL'}, {...row,category:'invalid'}]);
+    assert.equal(response.status,400);
+    db=await pool.query('SELECT count(*)::int AS n FROM providers WHERE lower(trim(name))=$1',['ci integration taxi']);
+    assert.equal(db.rows[0].n,2);
+    await pool.query(`INSERT INTO providers(name,category,service_area,country_code,state_code,city,directory_source_url) VALUES ('CI Integration Taxi','taxi','Jersey City, NJ','US','NJ','Jersey City','https://ci-taxi.example')`);
+    response=await postImport([row]); result=await response.json();
+    assert.equal(result.updated,0); assert.equal(result.created,0); assert.equal(result.skipped,1); assert.equal(result.ambiguous[0].candidate_ids.length,2);
+    await pool.query("DELETE FROM providers WHERE id<>$1 AND city='Jersey City' AND lower(trim(name))='ci integration taxi'",[providerId]);
+    const before=await pool.query('SELECT service_area FROM providers WHERE id=$1',[providerId]);
+    response=await postImport([{...row,service_area:'Changed area'}, {...row,category:'invalid'}]);
+    assert.equal(response.status,400);
+    const after=await pool.query('SELECT service_area FROM providers WHERE id=$1',[providerId]);
+    assert.equal(after.rows[0].service_area,before.rows[0].service_area);
+    response=await postImport(Array(101).fill(row)); assert.equal(response.status,400);
+    response=await postImport([{...row,directory_source_url:''}]); assert.equal(response.status,400);
+
     const expiry = new Date(Date.now() + 7 * 86400000).toISOString();
     const fareCreated = await fetch(`${base}/api/owner/providers/${providerId}/fares`, {
       method: 'POST', headers,

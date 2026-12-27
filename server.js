@@ -323,27 +323,61 @@ app.post('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
   await client.query('COMMIT');res.status(201).json({provider:r.rows[0],possible_duplicate:suspected?{provider_id:suspected.row.id,name:suspected.row.name,score:suspected.match.score,reasons:suspected.match.reasons}:null,note:suspected?'Possible duplicate flagged for owner review; hidden from public search until resolved.':'Provider saved pending moderation.'});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});if(!e.code)return res.status(400).json({error:e.message});next(e);}finally{client.release();}
 });
+// A location conflict makes a same-name provider distinct; missing shared location is uncertain.
+function importLocationMatch(a,b){
+ const norm=v=>typeof v==='string'?v.trim().toLowerCase():'';
+ const ac=norm(a.city),bc=norm(b.city),as=norm(a.state_code),bs=norm(b.state_code);
+ if((ac&&bc&&ac!==bc)||(as&&bs&&as!==bs))return 'different';
+ if((ac&&bc&&ac===bc)||(as&&bs&&as===bs))return 'match';
+ return 'uncertain';
+}
 app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next)=>{
  const client=await pool.connect();
  try{
   const records=req.body.providers;
   if(!Array.isArray(records)||records.length<1||records.length>100)return res.status(400).json({error:'Submit between 1 and 100 provider records per import.'});
+  // Validate the entire batch before changing anything, including rows later skipped.
+  const normalized=records.map((row,i)=>{
+   try { const p=normalizeProvider(row); if(!p.directory_source_url)throw Error('Every imported provider needs a directory_source_url.'); return p; }
+   catch(e){throw Error('Row '+(i+1)+': '+e.message);}
+  });
   await client.query('BEGIN');
-  const existing=await client.query("SELECT id,name,category,phone,website,service_area FROM providers WHERE moderation_status<>'rejected' AND duplicate_review_status<>'confirmed_duplicate' ORDER BY created_at DESC LIMIT 5000");
-  const known=[...existing.rows], imported=[];
+  // Serialize imports and concurrent inserts while matching, including records created in this batch.
+  await client.query('LOCK TABLE providers IN SHARE ROW EXCLUSIVE MODE');
+  const existing=await client.query("SELECT * FROM providers ORDER BY created_at DESC");
+  const known=[...existing.rows], imported=[],updated=[],ambiguous=[];
+  const fields=['name','category','service_area','country_code','state_code','city','postal_code','phone','website','booking_url','description','verification_notes','directory_source_url'];
   for(let i=0;i<records.length;i++){
-   const p=normalizeProvider(records[i]);
-   if(!p.directory_source_url)throw Error('Every imported provider needs a directory_source_url. Row '+(i+1)+'.');
-   const match=known.map(row=>({row,match:duplicateScore(p,row)})).filter(x=>x.match.score>=5).sort((a,b)=>b.match.score-a.match.score)[0]||null;
+   const p=normalized[i], raw=records[i];
+   const same=known.filter(row=>row.name.trim().toLowerCase()===p.name.toLowerCase()&&row.country_code.trim().toLowerCase()===p.country_code.toLowerCase());
+   const candidates=same.filter(row=>importLocationMatch(p,row)!=='different');
+   if(candidates.length>1 || (candidates.length===1 && importLocationMatch(p,candidates[0])==='uncertain')){
+    ambiguous.push({row:i+1,name:p.name,country_code:p.country_code,reason:'Location does not identify one existing provider.',candidate_ids:candidates.map(x=>x.id)}); continue;
+   }
+   if(candidates.length===1){
+    const target=candidates[0];
+    // Empty/null optional values are treated as omitted, never erase existing details.
+    const supplied=fields.filter(key=>Object.hasOwn(raw,key)&&p[key]!==null&&p[key]!=='');
+    const values=supplied.map(key=>p[key]);
+    const set=supplied.map((key,j)=>key+'=$'+(j+1)).join(',');
+    const result=await client.query('UPDATE providers SET '+set+',updated_at=NOW() WHERE id=$'+(values.length+1)+' RETURNING *',[...values,target.id]);
+    Object.assign(target,result.rows[0]);
+    updated.push({row:i+1,id:target.id,name:target.name});
+    await audit(client,'bulk_import_update','provider',target.id,{batch_row:i+1,fields:supplied});
+    continue;
+   }
+   // Keep the existing fuzzy-duplicate review for new, location-distinct records.
+   const eligible=known.filter(row=>row.moderation_status!=='rejected'&&row.duplicate_review_status!=='confirmed_duplicate').slice(0,5000);
+   const match=eligible.map(row=>({row,match:duplicateScore(p,row)})).filter(x=>x.match.score>=5).sort((a,b)=>b.match.score-a.match.score)[0]||null;
    const ins=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,country_code,state_code,city,postal_code,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status,directory_source_url)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',FALSE,FALSE,$12,$13,$14,$15) RETURNING id,name,category,service_area,moderation_status,duplicate_review_status`,
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',FALSE,FALSE,$12,$13,$14,$15) RETURNING *`,
     [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,p.verification_notes,match?.row.id||null,match?'needs_review':'clear',p.directory_source_url]);
-   const record=ins.rows[0]; imported.push({...record,possible_duplicate:match?{provider_id:match.row.id,name:match.row.name,score:match.match.score,reasons:match.match.reasons}:null});
-   known.push({id:record.id,name:p.name,category:p.category,phone:p.phone,website:p.website,service_area:p.service_area});
+   const record=ins.rows[0]; known.unshift(record);
+   imported.push({row:i+1,id:record.id,name:record.name,possible_duplicate:match?{provider_id:match.row.id,name:match.row.name,score:match.match.score,reasons:match.match.reasons}:null});
    await audit(client,'bulk_import','provider',record.id,{moderation_status:'pending',batch_row:i+1,possible_duplicate:Boolean(match)});
   }
   await client.query('COMMIT');
-  res.status(201).json({imported:imported.length,pending:imported.length,flagged_duplicates:imported.filter(x=>x.possible_duplicate).length,providers:imported,note:'All imported providers remain pending and hidden from public search until individually reviewed and approved.'});
+  res.status(201).json({created:imported.length,updated:updated.length,ambiguous,skipped:ambiguous.length,imported:imported.length,pending:imported.length,flagged_duplicates:imported.filter(x=>x.possible_duplicate).length,providers:imported,updated_providers:updated,note:'New providers remain pending; existing providers retain their moderation and verification state.'});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});if(!e.code)return res.status(400).json({error:e.message});next(e);}finally{client.release();}
 });
 app.put('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{

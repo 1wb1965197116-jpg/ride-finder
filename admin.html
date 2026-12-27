@@ -74,7 +74,7 @@
 
   <section id="importPanel" class="panel hidden">
     <h2>Import nationwide provider listings</h2>
-    <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Add country_code (default US), state_code, city, and postal_code to make nationwide filtering precise. Imports are limited to 100 records and always enter pending moderation. Possible duplicates are flagged; nothing is automatically published.</p>
+    <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Add country_code (default US), state_code, city, and postal_code to make nationwide filtering precise. Imports are limited to 100 records. Matching names in the same country and city or state are updated; conflicting locations are separate. Unclear matches are skipped. Omitted or empty fields are kept. New records enter pending moderation and possible duplicates are flagged.</p>
     <label for="bulkProviders">Provider records (JSON)</label>
     <textarea id="bulkProviders" rows="8" placeholder='[{"name":"Example Taxi","category":"taxi","service_area":"Jersey City, NJ","phone":"+1 201 555 0100","website":"https://example.com","directory_source_url":"https://official-source.example"}]'></textarea>
     <button id="importProviders" type="button">Import provider records</button>
@@ -272,8 +272,8 @@
       const providers=JSON.parse(el('bulkProviders').value);
       if(!Array.isArray(providers))throw new Error('Paste a JSON array of provider records.');
       const result=await api('/api/owner/providers/import',{method:'POST',body:JSON.stringify({providers})});
-      message('importStatus','Imported '+result.imported+' records. '+result.pending+' are pending review; '+result.flagged_duplicates+' possible duplicates were flagged. Nothing was published.');
-      el('bulkProviders').value='';el('loadProviders').click();el('loadReviewQueue').click();
+      message('importStatus','Created '+result.created+', updated '+result.updated+', skipped '+result.skipped+'. '+result.flagged_duplicates+' new possible duplicates flagged for review.'+(result.ambiguous.length?' Skipped rows: '+result.ambiguous.map(x=>x.row+' ('+x.name+'): '+x.reason).join('; '):''));
+      if(!result.skipped)el('bulkProviders').value='';el('loadProviders').click();el('loadReviewQueue').click();
     }catch(e){message('importStatus',e.message);}
   });
   function scheduleProviderSearch(){
