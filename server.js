@@ -71,6 +71,25 @@ function audit(client, action, type, id, detail={}) {
 app.get('/api/health',(req,res)=>res.json({status:'ok',databaseConfigured:Boolean(pool),service:'ride-finder-pro'}));
 app.get('/api/owner/session',requireDb,requireAdmin,(req,res)=>res.json({authorized:true}));
 
+app.get('/api/owner/audit-log',requireDb,requireAdmin,async(req,res,next)=>{
+ try{
+  const pageRaw=Number.parseInt(req.query.page,10),limitRaw=Number.parseInt(req.query.limit,10);
+  const page=Number.isInteger(pageRaw)&&pageRaw>0?Math.min(pageRaw,1000000):1;
+  const limit=Number.isInteger(limitRaw)?Math.max(10,Math.min(limitRaw,100)):50;
+  const action=clean(req.query.action,60)||null,entity=clean(req.query.entity_type,40)||null;
+  const count=await pool.query(
+   'SELECT COUNT(*)::int AS total FROM admin_audit_log WHERE ($1::text IS NULL OR action=$1) AND ($2::text IS NULL OR entity_type=$2)',
+   [action,entity]
+  );
+  const total=count.rows[0].total,totalPages=Math.max(1,Math.ceil(total/limit)),safePage=Math.min(page,totalPages);
+  const rows=await pool.query(
+   'SELECT id,action,entity_type,entity_id,details,created_at FROM admin_audit_log WHERE ($1::text IS NULL OR action=$1) AND ($2::text IS NULL OR entity_type=$2) ORDER BY created_at DESC,id DESC LIMIT $3 OFFSET $4',
+   [action,entity,limit,(safePage-1)*limit]
+  );
+  res.json({entries:rows.rows,page:safePage,limit,total,total_pages:totalPages});
+ }catch(e){next(e);}
+});
+
 // Public search only exposes approved, active providers and approved, verified, unexpired fare records.
 app.get('/api/providers',requireDb,async(req,res,next)=>{
  try {
