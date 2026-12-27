@@ -116,6 +116,15 @@
         <div><label for="wheelchairSpaces">Confirmed wheelchair spaces (0–8)</label><input id="wheelchairSpaces" type="number" min="0" max="8"></div>
         <div><label for="boardingMethod">Boarding method</label><select id="boardingMethod"><option value="">Not recorded</option><option value="ramp">Ramp</option><option value="lift">Lift</option><option value="not_specified">Not specified</option></select></div>
       </div>
+      <h3>Airport and transfer charges</h3>
+      <p class="muted">Use Unknown until the provider confirms a charge. Excluded charges require an amount.</p>
+      <div class="grid">
+       <div><label for="airportFeeStatus">Airport pickup fee</label><select id="airportFeeStatus"><option value="unknown">Unknown</option><option value="included">Included</option><option value="excluded">Added to fare</option><option value="not_applicable">Not applicable</option></select><input id="airportFeeAmount" type="number" min="0" step="0.01" placeholder="Added amount (USD)"></div>
+       <div><label for="parkingFeeStatus">Parking fee</label><select id="parkingFeeStatus"><option value="unknown">Unknown</option><option value="included">Included</option><option value="excluded">Added to fare</option><option value="not_applicable">Not applicable</option></select><input id="parkingFeeAmount" type="number" min="0" step="0.01" placeholder="Added amount (USD)"></div>
+       <div><label for="tollFeeStatus">Tolls</label><select id="tollFeeStatus"><option value="unknown">Unknown</option><option value="included">Included</option><option value="excluded">Added to fare</option><option value="not_applicable">Not applicable</option></select><input id="tollFeeAmount" type="number" min="0" step="0.01" placeholder="Added amount (USD)"></div>
+       <div><label for="meetGreetStatus">Meet-and-greet</label><select id="meetGreetStatus"><option value="unknown">Unknown</option><option value="yes">Available</option><option value="no">Not offered</option></select></div>
+       <div><label for="flightTrackingStatus">Flight tracking</label><select id="flightTrackingStatus"><option value="unknown">Unknown</option><option value="yes">Available</option><option value="no">Not offered</option></select></div>
+      </div>
       <label for="expires">Expiry date/time *</label><input id="expires" type="datetime-local" required>
       <div class="grid">
         <div><label for="pickup">Pickup area</label><input id="pickup" maxlength="120"></div>
@@ -375,6 +384,10 @@
         passenger_capacity:el('capacity').value ? Number(el('capacity').value) : null,
         min_passengers:Number(el('minCapacity').value||1), vehicle_class:el('vehicleClass').value||null, luggage_capacity:el('luggageCapacity').value!==''?Number(el('luggageCapacity').value):null,
         wheelchair_spaces:el('wheelchairSpaces').value!==''?Number(el('wheelchairSpaces').value):null, boarding_method:el('boardingMethod').value||null,
+        airport_fee_status:el('airportFeeStatus').value, airport_fee_cents:el('airportFeeAmount').value!==''?Math.round(Number(el('airportFeeAmount').value)*100):null,
+        parking_fee_status:el('parkingFeeStatus').value, parking_fee_cents:el('parkingFeeAmount').value!==''?Math.round(Number(el('parkingFeeAmount').value)*100):null,
+        toll_fee_status:el('tollFeeStatus').value, toll_fee_cents:el('tollFeeAmount').value!==''?Math.round(Number(el('tollFeeAmount').value)*100):null,
+        meet_greet_status:el('meetGreetStatus').value, flight_tracking_status:el('flightTrackingStatus').value,
         pickup_area:el('pickup').value, destination_area:el('destination').value,
         source_url:el('source').value, expires_at:el('expires').value ? new Date(el('expires').value).toISOString() : null,
         verified:false
