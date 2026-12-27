@@ -65,3 +65,13 @@ CREATE INDEX IF NOT EXISTS provider_fares_price_idx ON provider_fares(amount_cen
 CREATE INDEX IF NOT EXISTS providers_review_due_idx ON providers(next_review_at) WHERE active=TRUE AND moderation_status='approved';
 CREATE INDEX IF NOT EXISTS provider_fares_expiry_idx ON provider_fares(expires_at) WHERE verified=TRUE AND moderation_status='approved';
 CREATE INDEX IF NOT EXISTS provider_fares_history_idx ON provider_fares(provider_id,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS provider_directory_checks (
+ id BIGSERIAL PRIMARY KEY,
+ provider_id UUID NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+ status TEXT NOT NULL CHECK(status IN ('reachable','changed','unreachable','needs_manual_review')),
+ details JSONB NOT NULL DEFAULT '{}'::jsonb,
+ checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS provider_directory_checks_history_idx
+ ON provider_directory_checks(provider_id,checked_at DESC);
