@@ -16,12 +16,16 @@ const pool = new Pool({
 const blockedV4 = [
   [/^0\./, 'unspecified'], [/^10\./, 'private'], [/^127\./, 'loopback'],
   [/^169\.254\./, 'link-local'], [/^192\.168\./, 'private'],
-  [/^192\.0\.0\./, 'special'], [/^192\.0\.2\./, 'documentation'],
+  [/^192\.0\.0\./, 'special'], [/^192\.0\.2\./, 'documentation'], [/^192\.88\.99\./, 'special'],
   [/^198\.18\./, 'benchmark'], [/^198\.19\./, 'benchmark'],
   [/^198\.51\.100\./, 'documentation'], [/^203\.0\.113\./, 'documentation'],
   [/^22[4-9]\./, 'multicast/reserved'], [/^23[0-9]\./, 'multicast/reserved'],
   [/^24[0-9]\./, 'reserved'], [/^25[0-5]\./, 'reserved']
 ];
+function allowedPort(url) {
+  return url.protocol === 'https:' ? (url.port === '' || url.port === '443')
+    : url.protocol === 'http:' && (url.port === '' || url.port === '80');
+}
 function publicIPv4(address) {
   if (net.isIP(address) !== 4) return false;
   if (blockedV4.some(([re]) => re.test(address))) return false;
@@ -65,8 +69,7 @@ function requestOnce(url, method, pinnedIP) {
 async function checkUrl(raw) {
   let current;
   try { current = new URL(raw); } catch { return { state: 'unreachable', detail: 'Invalid URL.' }; }
-  if (!['http:', 'https:'].includes(current.protocol) || current.username || current.password ||
-      !['', '80', '443'].includes(current.port)) {
+  if (!['http:', 'https:'].includes(current.protocol) || current.username || current.password || !allowedPort(current)) {
     return { state: 'unreachable', detail: 'URL scheme, credentials, or port is not allowed.' };
   }
   for (let hop = 0; hop <= 4; hop++) {
@@ -84,8 +87,7 @@ async function checkUrl(raw) {
       if (hop === 4) return { state: 'unreachable', detail: 'Too many redirects.' };
       try { current = new URL(response.location, current); }
       catch { return { state: 'unreachable', detail: 'Invalid redirect URL.' }; }
-      if (!['http:', 'https:'].includes(current.protocol) || current.username || current.password ||
-          !['', '80', '443'].includes(current.port)) {
+      if (!['http:', 'https:'].includes(current.protocol) || current.username || current.password || !allowedPort(current)) {
         return { state: 'unreachable', detail: 'Redirect destination is not allowed.' };
       }
       continue;
