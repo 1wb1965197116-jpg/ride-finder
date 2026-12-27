@@ -46,11 +46,17 @@ const requireAdmin = (req,res,next) => {
 const requireDb = (req,res,next) => pool ? next() : res.status(503).json({error:'Database is not configured yet.'});
 function normalizeProvider(x={}) {
   const p={name:clean(x.name,160),category:clean(x.category,40),service_area:clean(x.service_area,240),
+    country_code:(clean(x.country_code||'US',2)||'US').toUpperCase(),
+    state_code:clean(x.state_code,2).toUpperCase()||null,city:clean(x.city,120)||null,
+    postal_code:clean(x.postal_code,20).toUpperCase()||null,
     phone:clean(x.phone,40)||null,website:x.website?safeUrl(x.website):null,booking_url:x.booking_url?safeUrl(x.booking_url):null,
     description:clean(x.description,1000)||null,verification_notes:clean(x.verification_notes,1000)||null,directory_source_url:x.directory_source_url?safeUrl(x.directory_source_url):null};
   if(p.name.length<2) throw Error('Provider name must be at least 2 characters.');
   if(!categories.has(p.category)) throw Error('Choose a supported provider category.');
   if(!p.service_area) throw Error('Service area is required.');
+  if(!/^[A-Z]{2}$/.test(p.country_code)) throw Error('Country code must be a two-letter ISO code.');
+  if(p.state_code&&!/^[A-Z]{2}$/.test(p.state_code)) throw Error('For US listings, state code must be two letters.');
+  if(p.postal_code&&!/^[A-Z0-9 -]{3,20}$/.test(p.postal_code)) throw Error('Postal code format is invalid.');
   if(x.website&&!p.website || x.booking_url&&!p.booking_url || x.directory_source_url&&!p.directory_source_url) throw Error('Website, booking, and source links must use HTTP or HTTPS.');
   if(p.phone&&!/^[+()0-9. -]{7,40}$/.test(p.phone)) throw Error('Enter a valid phone number.');
   return p;
@@ -66,11 +72,13 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
  try {
   const area=clean(req.query.area,120), category=clean(req.query.category,40);
   const pickup=clean(req.query.pickup,120), destination=clean(req.query.destination,120);
+  const country=(clean(req.query.country,2)||'US').toUpperCase(), state=clean(req.query.state,2).toUpperCase();
+  const city=clean(req.query.city,120), postal=clean(req.query.postal_code,20);
   const passengers=Math.min(100,Math.max(1,Number.parseInt(req.query.passengers||'1',10)||1));
   const bags=Math.min(50,Math.max(0,Number.parseInt(req.query.bags||'0',10)||0));
   const vehicle=clean(req.query.vehicle_class,40);
   const r=await pool.query(`
-   SELECT p.id,p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,
+   SELECT p.id,p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,
           p.moderation_status,p.verified,
           f.id AS fare_id,f.amount_cents,f.currency,f.fare_label,f.passenger_capacity,
           f.min_passengers,f.vehicle_class,f.luggage_capacity,f.effective_at,f.expires_at,
@@ -95,9 +103,13 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
    WHERE p.active=TRUE AND p.moderation_status='approved' AND p.duplicate_review_status='clear' AND p.directory_check_status IN ('not_checked','reachable')
      AND ($1::text IS NULL OR p.service_area ILIKE '%'||$1||'%')
      AND ($2::text IS NULL OR p.category=$2)
+     AND p.country_code=$8
+     AND ($9::text IS NULL OR p.state_code=$9)
+     AND ($10::text IS NULL OR p.city ILIKE '%'||$10||'%')
+     AND ($11::text IS NULL OR p.postal_code ILIKE '%'||$11||'%')
    ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
             f.amount_cents ASC,p.name ASC LIMIT 200`,
-   [area||null,categories.has(category)?category:null,pickup||null,destination||null,passengers,bags,vehicleClasses.has(vehicle)?vehicle:null]);
+   [area||null,categories.has(category)?category:null,pickup||null,destination||null,passengers,bags,vehicleClasses.has(vehicle)?vehicle:null,country,state||null,city||null,postal||null]);
   res.json({providers:r.rows,note:'Only approved providers and approved, verified, unexpired USD fares matching passenger, luggage and route constraints are price-ranked. Unknown prices remain after comparable prices.'});
  } catch(e){next(e);}
 });
@@ -161,9 +173,9 @@ app.post('/api/owner/providers',requireDb,requireAdmin,async(req,res,next)=>{
   const existing=await client.query("SELECT id,name,category,phone,website,service_area FROM providers WHERE moderation_status<>'rejected' AND duplicate_review_status<>'confirmed_duplicate' ORDER BY created_at DESC LIMIT 1000");
   const matches=existing.rows.map(row=>({row,match:duplicateScore(p,row)})).filter(x=>x.match.score>=5).sort((a,b)=>b.match.score-a.match.score);
   const suspected=matches[0]||null;
-  const r=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status,directory_source_url)
-   VALUES($1,$2,$3,$4,$5,$6,$7,'pending',FALSE,FALSE,$8,$9,$10,$11) RETURNING *`,
-   [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,suspected?.row.id||null,suspected?'needs_review':'clear',p.directory_source_url]);
+  const r=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,country_code,state_code,city,postal_code,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status,directory_source_url)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',FALSE,FALSE,$12,$13,$14,$15) RETURNING *`,
+   [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,p.verification_notes,suspected?.row.id||null,suspected?'needs_review':'clear',p.directory_source_url]);
   await audit(client,'create','provider',r.rows[0].id,{moderation_status:'pending'});
   await client.query('COMMIT');res.status(201).json({provider:r.rows[0],possible_duplicate:suspected?{provider_id:suspected.row.id,name:suspected.row.name,score:suspected.match.score,reasons:suspected.match.reasons}:null,note:suspected?'Possible duplicate flagged for owner review; hidden from public search until resolved.':'Provider saved pending moderation.'});
  }catch(e){await client.query('ROLLBACK').catch(()=>{});if(!e.code)return res.status(400).json({error:e.message});next(e);}finally{client.release();}
@@ -182,7 +194,7 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
    const match=known.map(row=>({row,match:duplicateScore(p,row)})).filter(x=>x.match.score>=5).sort((a,b)=>b.match.score-a.match.score)[0]||null;
    const ins=await client.query(`INSERT INTO providers(name,category,phone,website,booking_url,service_area,description,moderation_status,active,verified,verification_notes,suspected_duplicate_of,duplicate_review_status,directory_source_url)
     VALUES($1,$2,$3,$4,$5,$6,$7,'pending',FALSE,FALSE,$8,$9,$10,$11) RETURNING id,name,category,service_area,moderation_status,duplicate_review_status`,
-    [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,match?.row.id||null,match?'needs_review':'clear',p.directory_source_url]);
+    [p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,p.verification_notes,match?.row.id||null,match?'needs_review':'clear',p.directory_source_url]);
    const record=ins.rows[0]; imported.push({...record,possible_duplicate:match?{provider_id:match.row.id,name:match.row.name,score:match.match.score,reasons:match.match.reasons}:null});
    known.push({id:record.id,name:p.name,category:p.category,phone:p.phone,website:p.website,service_area:p.service_area});
    await audit(client,'bulk_import','provider',record.id,{moderation_status:'pending',batch_row:i+1,possible_duplicate:Boolean(match)});
@@ -194,8 +206,8 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
 app.put('/api/owner/providers/:id',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const p=normalizeProvider(req.body);
-  const r=await pool.query(`UPDATE providers SET name=$1,category=$2,phone=$3,website=$4,booking_url=$5,service_area=$6,description=$7,verification_notes=$8,directory_source_url=$9,updated_at=NOW()
-   WHERE id=$10 RETURNING *`,[p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.description,p.verification_notes,p.directory_source_url,req.params.id]);
+  const r=await pool.query(`UPDATE providers SET name=$1,category=$2,phone=$3,website=$4,booking_url=$5,service_area=$6,country_code=$7,state_code=$8,city=$9,postal_code=$10,description=$11,verification_notes=$12,directory_source_url=$13,updated_at=NOW()
+   WHERE id=$14 RETURNING *`,[p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,p.verification_notes,p.directory_source_url,req.params.id]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
   await audit(pool,'update','provider',req.params.id,{fields:'provider details'});res.json({provider:r.rows[0]});
  }catch(e){if(!e.code)return res.status(400).json({error:e.message});next(e);}
