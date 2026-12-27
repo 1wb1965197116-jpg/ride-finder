@@ -32,7 +32,7 @@
   </section>
 
   <section id="providerPanel" class="panel hidden">
-    <h2>Manage existing providers</h2><label for="providerSearch">Find provider by name, city, state, ZIP, phone, or service area</label><input id="providerSearch" type="search" placeholder="Search provider records"><label for="providerStatusFilter">Filter by moderation status</label><select id="providerStatusFilter"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="suspended">Suspended</option></select><p id="providerCount" class="muted">Provider inventory not loaded.</p><button id="loadProviders" class="secondary" type="button">Load provider records</button><div id="providerInventory" class="status">Connect first to manage records.</div>
+    <h2>Manage existing providers</h2><label for="providerSearch">Find provider by name, city, state, ZIP, phone, or service area</label><input id="providerSearch" type="search" placeholder="Search provider records"><label for="providerStatusFilter">Filter by moderation status</label><select id="providerStatusFilter"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="suspended">Suspended</option></select><p id="providerCount" class="muted">Provider inventory not loaded.</p><button id="loadProviders" class="secondary" type="button">Load provider records</button><div id="providerInventory" class="status">Connect first to manage records.</div><div class="grid"><button id="providerPrev" class="secondary" type="button" disabled>Previous page</button><button id="providerNext" class="secondary" type="button" disabled>Next page</button></div>
     <button id="newProvider" class="secondary" type="button">Add a new provider</button>
     <h2>Add a transportation provider</h2>
     <p>Only add real businesses whose details you have checked. Marking a provider verified is an owner attestation, not an automatic background check.</p>
@@ -118,6 +118,9 @@
   let ownerToken = '';
   let currentProviderId = '';
   let providerCards = [];
+  let providerPage = 1;
+  let providerTotalPages = 1;
+  let providerSearchTimer = null;
   const el = (id) => document.getElementById(id);
   const message = (id, value) => { el(id).textContent = value; };
   async function api(url, options = {}) {
@@ -158,26 +161,26 @@
       el('bulkProviders').value='';el('loadProviders').click();el('loadReviewQueue').click();
     }catch(e){message('importStatus',e.message);}
   });
-  function filterProviderInventory(){
-    const query=(el('providerSearch').value||'').trim().toLowerCase();
-    const status=el('providerStatusFilter').value;
-    let visible=0;
-    providerCards.forEach(({card,provider})=>{
-      const haystack=[provider.name,provider.category,provider.city,provider.state_code,provider.postal_code,provider.country_code,provider.service_area,provider.phone].filter(Boolean).join(' ').toLowerCase();
-      const match=(!query||haystack.includes(query))&&(!status||provider.moderation_status===status);
-      card.hidden=!match;if(match)visible++;
-    });
-    message('providerCount',providerCards.length+' total · '+visible+' shown');
+  function scheduleProviderSearch(){
+    providerPage=1;
+    clearTimeout(providerSearchTimer);
+    providerSearchTimer=setTimeout(()=>el('loadProviders').click(),300);
   }
-  el('providerSearch').addEventListener('input',filterProviderInventory);
-  el('providerStatusFilter').addEventListener('change',filterProviderInventory);
+  el('providerSearch').addEventListener('input',scheduleProviderSearch);
+  el('providerStatusFilter').addEventListener('change',scheduleProviderSearch);
   el('loadProviders').addEventListener('click', async () => {
     try {
-      const data = await api('/api/owner/providers');
+      const params=new URLSearchParams({page:String(providerPage),limit:'50'});
+      if(el('providerSearch').value.trim())params.set('q',el('providerSearch').value.trim());
+      if(el('providerStatusFilter').value)params.set('status',el('providerStatusFilter').value);
+      const data = await api('/api/owner/providers?'+params.toString());
       const box = el('providerInventory');
       box.replaceChildren();
       providerCards=[];
-      if (!data.providers.length) { box.textContent = 'No providers have been added yet.'; return; }
+      providerPage=data.page||1;providerTotalPages=data.total_pages||1;
+      message('providerCount',(data.total||0)+' total providers · Page '+providerPage+' of '+providerTotalPages+' · '+data.providers.length+' shown');
+      el('providerPrev').disabled=providerPage<=1;el('providerNext').disabled=providerPage>=providerTotalPages;
+      if (!data.providers.length) { box.textContent = data.total ? 'No providers on this page.' : 'No providers match this search.'; return; }
       data.providers.forEach((p) => {
         const item = document.createElement('div');
         item.className = 'status';
@@ -222,9 +225,10 @@
         box.append(item);
         providerCards.push({card:item,provider:p});
       });
-      filterProviderInventory();
     } catch (error) { message('providerInventory', error.message); }
   });
+  el('providerPrev').addEventListener('click',()=>{if(providerPage>1){providerPage--;el('loadProviders').click();}});
+  el('providerNext').addEventListener('click',()=>{if(providerPage<providerTotalPages){providerPage++;el('loadProviders').click();}});
   async function loadDirectoryQueue(){
     const box=el('directoryQueue');box.replaceChildren();
     try{
