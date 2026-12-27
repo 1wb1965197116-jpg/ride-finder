@@ -24,7 +24,7 @@
 <main>
   <section class="panel">
     <h2>Owner access</h2>
-    <p>Connect with your owner token first, then choose a six-digit PIN. Your token is encrypted in this browser. After unlocking, access stays open in this browser tab across reloads until you tap Lock or close the tab. Anyone with access to this unlocked tab can manage providers. Use a trusted device.</p>
+    <p>Connect with your owner token first, then choose a six-digit PIN. Your saved token is encrypted in this browser. While unlocked, the token is also held unencrypted in this tab. After unlocking, access stays open in this browser tab across reloads until you tap Lock or close the tab. Anyone with access to this unlocked tab can manage providers. Use a trusted device.</p>
     <div id="setupAccess"><div id="tokenStep"><label for="token">Owner access token</label><input id="token" type="password" autocomplete="off"><button id="connect" type="button">Connect owner token</button></div><div id="pinStep" class="hidden"><label for="setupPin">Choose a six-digit PIN</label><input id="setupPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><label for="confirmPin">Enter PIN again</label><input id="confirmPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button id="savePin" type="button">Save PIN and open admin</button></div></div>
     <div id="unlockAccess" class="hidden"><label for="unlockPin">Enter your PIN</label><input id="unlockPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button id="unlock" type="button">Unlock owner access</button></div>
     <button id="lockOwner" class="secondary hidden" type="button">Lock owner access</button><button id="forgetToken" class="secondary" type="button">Forget saved access</button>
@@ -75,13 +75,14 @@
     <div id="providerStatus" class="status" role="status" aria-live="polite">No provider submitted.</div>
   </section>
 
+    <div id="importStatus" class="status" role="status" aria-live="polite">No import submitted.</div>
   <section id="importPanel" class="panel hidden">
     <h2>Import nationwide provider listings</h2>
     <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Add country_code (default US), state_code, city, and postal_code to make nationwide filtering precise. Imports are limited to 100 records. When more than one record shares a name and country, the row is skipped for inventory review, even if locations differ. Otherwise matching city or state updates the record; conflicting locations are separate. A unique existing name with no city or state can be updated when the new row supplies a location. Unclear matches are skipped. Omitted or empty fields are kept. New records enter pending moderation and possible duplicates are flagged.</p>
     <label for="bulkProviders">Provider records (JSON)</label>
     <textarea id="bulkProviders" rows="8" placeholder='[{"name":"Example Taxi","category":"taxi","service_area":"Jersey City, NJ","phone":"+1 201 555 0100","website":"https://example.com","directory_source_url":"https://official-source.example"}]'></textarea>
     <button id="importProviders" type="button">Import provider records</button>
-    <div id="importStatus" class="status" role="status" aria-live="polite">No import submitted.</div>
+
   </section>
 
   <section id="directoryPanel" class="panel hidden">
@@ -575,7 +576,7 @@
     } catch (error) { message('fareStatus', error.message); }
   });
   try { localStorage.removeItem(legacyKey); } catch {}
-  let savedSession=''; try { savedSession=sessionStorage.getItem(sessionKey)||''; const prior=sessionStorage.getItem(importResultKey); if(prior)message('importStatus',prior); } catch {}
+  let savedSession=''; try { savedSession=sessionStorage.getItem(sessionKey)||''; const prior=sessionStorage.getItem(importResultKey); if(prior)message('importStatus',prior==='Importing records…'?'Import was interrupted or its result was not received. Check inventory before retrying; changes may have been made.':prior); } catch {}
   if(savedSession){
     const attempt=++connectionAttempt;
     connectOwner(savedSession,attempt).then(ok=>{if(ok)showConnected();}).catch(()=>{if(attempt===connectionAttempt)lockOwner('Saved tab session is no longer valid. Enter your PIN to unlock.');});
