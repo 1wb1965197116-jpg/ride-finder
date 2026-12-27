@@ -44,3 +44,16 @@ test('rejects unsafe directory source URL',()=>{assert.throws(()=>normalizeProvi
 
 
 test('directory check workflow accepts only the four reviewed outcomes',()=>{for(const status of ['reachable','changed','unreachable','needs_manual_review'])assert.equal(validDirectoryCheckStatus(status),true);for(const status of ['closed','unknown','approved',''])assert.equal(validDirectoryCheckStatus(status),false);});
+
+test('normalizes structured nationwide provider location fields',()=>{
+  const p=normalizeProvider({name:'Hudson Taxi',category:'taxi',service_area:'Hudson County',country_code:'us',state_code:'nj',city:'Jersey City',postal_code:'07302'});
+  assert.equal(p.country_code,'US');
+  assert.equal(p.state_code,'NJ');
+  assert.equal(p.city,'Jersey City');
+  assert.equal(p.postal_code,'07302');
+});
+test('rejects malformed structured provider location fields',()=>{
+  assert.throws(()=>normalizeProvider({name:'Bad State Taxi',category:'taxi',service_area:'US',state_code:'New Jersey'}));
+  assert.throws(()=>normalizeProvider({name:'Bad Country Taxi',category:'taxi',service_area:'US',country_code:'USA'}));
+  assert.throws(()=>normalizeProvider({name:'Bad Postal Taxi',category:'taxi',service_area:'US',postal_code:'!'}));
+});
