@@ -46,6 +46,18 @@ function fareComparability(fare, requirements={}) {
  if(routeRequested&&!routeSpecific) reasons.push('route_unconfirmed');
  return {comparable:reasons.length===0,reasons,route_status:routeSpecific?'route_specific':'general_rate'};
 }
+function groupTripFeasible(fares, passengers, bags=0) {
+ if(!Array.isArray(fares)||!fares.length||!Number.isInteger(passengers)||passengers<1||!Number.isInteger(bags)||bags<0)return false;
+ let minimum=0,seats=0,luggage=0;
+ for(const fare of fares){
+  const capacity=Number(fare.passenger_capacity),min=Number(fare.min_passengers??1),bagCapacity=Number(fare.luggage_capacity);
+  if(!Number.isInteger(capacity)||capacity<1||!Number.isInteger(min)||min<1||min>capacity)return false;
+  if(bags>0&&(!Number.isInteger(bagCapacity)||bagCapacity<0))return false;
+  minimum+=min;seats+=capacity;luggage+=bags>0?bagCapacity:0;
+  if(minimum>passengers)return false;
+ }
+ return minimum<=passengers&&seats>=passengers&&luggage>=bags;
+}
 const safeUrl = v => { if (!v) return null; try { const u=new URL(v); return ['https:','http:'].includes(u.protocol) ? u.toString() : null; } catch { return null; } };
 const adminOK = token => {
   const expected=process.env.OWNER_ADMIN_TOKEN||'';
@@ -115,6 +127,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
   const passengers=Math.min(100,Math.max(1,Number.parseInt(req.query.passengers||'1',10)||1));
   const bags=Math.min(50,Math.max(0,Number.parseInt(req.query.bags||'0',10)||0));
   const vehicle=clean(req.query.vehicle_class,40);
+  const groupOptions=req.query.group_options==='true';
   const r=await pool.query(`
    SELECT p.id,p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,
           p.moderation_status,p.verified,
@@ -126,7 +139,9 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
                ELSE NULL END AS price_per_passenger_cents,
           CASE WHEN f.amount_cents IS NULL THEN 'price_unknown'
                WHEN f.passenger_capacity IS NULL THEN 'passenger_capacity_unconfirmed'
+               WHEN f.passenger_capacity < $5 THEN 'insufficient_passenger_capacity'
                WHEN $6::int>0 AND f.luggage_capacity IS NULL THEN 'luggage_capacity_unconfirmed'
+               WHEN $6::int>0 AND f.luggage_capacity < $6 THEN 'insufficient_luggage_capacity'
                WHEN $7::text IS NOT NULL AND f.vehicle_class IS NULL THEN 'vehicle_class_unconfirmed'
                WHEN ($3::text IS NOT NULL OR $4::text IS NOT NULL) AND (f.pickup_area IS NULL OR f.destination_area IS NULL) THEN 'route_unconfirmed'
                ELSE 'comparable' END AS comparability_status,
@@ -138,8 +153,8 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
     WHERE provider_id=p.id AND verified=TRUE AND moderation_status='approved'
       AND currency='USD' AND source_url IS NOT NULL AND expires_at IS NOT NULL AND expires_at>NOW() AND expires_at<=NOW()+INTERVAL '30 days' AND effective_at>=NOW()-INTERVAL '30 days'
       AND (min_passengers IS NULL OR min_passengers <= $5)
-      AND (passenger_capacity IS NULL OR passenger_capacity >= $5)
-      AND (luggage_capacity IS NULL OR luggage_capacity >= $6)
+      AND (passenger_capacity IS NULL OR $12::boolean OR passenger_capacity >= $5)
+      AND (luggage_capacity IS NULL OR $12::boolean OR luggage_capacity >= $6)
       AND (vehicle_class IS NULL OR $7::text IS NULL OR vehicle_class=$7)
       AND (pickup_area IS NULL OR $3::text IS NOT NULL AND pickup_area ILIKE '%'||$3||'%')
       AND (destination_area IS NULL OR $4::text IS NOT NULL AND destination_area ILIKE '%'||$4||'%')
@@ -160,7 +175,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
    ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
             CASE WHEN f.amount_cents IS NOT NULL AND f.passenger_capacity IS NOT NULL AND ($6::int=0 OR f.luggage_capacity IS NOT NULL) AND ($7::text IS NULL OR f.vehicle_class IS NOT NULL) AND (($3::text IS NULL AND $4::text IS NULL) OR (f.pickup_area IS NOT NULL AND f.destination_area IS NOT NULL)) THEN 0 ELSE 1 END,
             f.amount_cents ASC,p.name ASC LIMIT 200`,
-   [area||null,categories.has(category)?category:null,pickup||null,destination||null,passengers,bags,vehicleClasses.has(vehicle)?vehicle:null,country,state||null,city||null,postal||null]);
+   [area||null,categories.has(category)?category:null,pickup||null,destination||null,passengers,bags,vehicleClasses.has(vehicle)?vehicle:null,country,state||null,city||null,postal||null,groupOptions]);
   res.json({providers:r.rows,note:'Verified fares are ranked by fit before price. A fare with unknown passenger, luggage, vehicle-size, or route details is shown as unconfirmed and ranked after fully comparable fares. General rates are not presented as route-specific quotes.'});
  } catch(e){next(e);}
 });
@@ -352,4 +367,4 @@ app.get('/admin',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.get('/admin.html',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.use((err,req,res,next)=>{console.error('Request failed:',err.message);res.status(500).json({error:'An unexpected server error occurred.'});});
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))app.listen(port,'0.0.0.0',()=>console.log('Ride Finder Pro listening on '+port));
-export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness,fareComparability,validDirectoryCheckStatus};
+export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness,fareComparability,groupTripFeasible,validDirectoryCheckStatus};
