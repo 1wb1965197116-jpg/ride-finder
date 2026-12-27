@@ -109,6 +109,53 @@ function normalizeProvider(x={}) {
 function audit(client, action, type, id, detail={}) {
   return client.query('INSERT INTO admin_audit_log(action,entity_type,entity_id,details) VALUES($1,$2,$3,$4)',[action,type,String(id),JSON.stringify(detail)]);
 }
+
+// AI-assisted ride research. Requires OPENAI_API_KEY in the hosting environment.
+const rideAiLimiter = rateLimit({ windowMs: 60_000, limit: 8, standardHeaders: 'draft-8', legacyHeaders: false });
+app.get('/api/ai/status',(req,res)=>res.json({available:Boolean(process.env.OPENAI_API_KEY),webSearch:true}));
+app.post('/api/ai/ride-research',rideAiLimiter,async(req,res)=>{
+ try{
+  if(!process.env.OPENAI_API_KEY)return res.status(503).json({error:'Ride Finder AI is not configured yet. The owner must add OPENAI_API_KEY to the existing Render service.'});
+  const message=clean(req.body?.message,1800);
+  if(message.length<2)return res.status(400).json({error:'Enter a ride question or ask AI to compare this trip.'});
+  const trip=req.body?.trip&&typeof req.body.trip==='object'?req.body.trip:{};
+  const context={
+   pickup:clean(trip.pickup,180),destination:clean(trip.destination,220),
+   passengers:Math.min(100,Math.max(1,Number.parseInt(trip.passengers,10)||1)),
+   large_bags:Math.min(50,Math.max(0,Number.parseInt(trip.bags,10)||0)),
+   wheelchair_spaces:Math.min(8,Math.max(0,Number.parseInt(trip.wheelchair_spaces,10)||0)),
+   vehicle_class:clean(trip.vehicle_class,40),category:clean(trip.category,40)
+  };
+  const instructions=[
+   'You are Ride Finder AI, a transportation research assistant.',
+   'Use web search to find current, source-backed transportation options for the requested trip.',
+   'Search official provider websites and official fare/booking pages first. Compare rideshare, taxis, airport cars, shuttles, buses/coaches, vans, limousines, private drivers and accessible transport when relevant.',
+   'Never invent a price, availability, vehicle capacity, airport fee, toll, parking fee, waiting charge or booking link.',
+   'Distinguish these labels exactly: LIVE PROVIDER QUOTE (only if a direct provider booking/API quote is actually returned), CURRENT PUBLISHED PRICE (official provider page), THIRD-PARTY LISTING, ESTIMATE, PRICE NOT FOUND.',
+   'Web search results alone are not live booking quotes. State when a price is not route-specific or may have changed.',
+   'For every price show currency, route/conditions, passenger/vehicle fit if confirmed, included/excluded/unknown fees, source link and the time checked. If no reliable fare is published, say price not found and provide official booking/phone link.',
+   'Do not imply that you can book, reserve, or confirm a ride. Do not claim a provider has availability unless the provider confirms it.',
+   'Put the most comparable options first, then explain missing information and practical next steps. Keep the answer readable on a phone.',
+   'Trip details: '+JSON.stringify(context)
+  ].join('\n');
+  const upstream=await fetch('https://api.openai.com/v1/responses',{
+   method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},
+   body:JSON.stringify({model:process.env.OPENAI_MODEL||'gpt-6.3-astra',tools:[{type:'web_search'}],input:instructions+'\n\nUser request: '+message,max_output_tokens:1400}),
+   signal:AbortSignal.timeout(50000)
+  });
+  const data=await upstream.json().catch(()=>({}));
+  if(!upstream.ok){console.error('Ride Finder AI upstream error:',upstream.status,data?.error?.type||'unknown');return res.status(502).json({error:'Ride Finder AI could not complete the search. Check the AI API configuration and try again.'});}
+  const answer=typeof data.output_text==='string'?data.output_text:(data.output||[]).filter(x=>x.type==='message').flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text||'').join('\n');
+  const citations=[];
+  for(const item of data.output||[])for(const part of item.content||[])for(const a of part.annotations||[])if(a.type==='url_citation'&&a.url&&/^https?:\/\//i.test(a.url)&&!citations.some(c=>c.url===a.url))citations.push({title:clean(a.title,180)||a.url,url:a.url});
+  if(!answer)return res.status(502).json({error:'The AI search returned no readable answer. Please try again.'});
+  res.json({answer,citations,checked_at:new Date().toISOString(),label:'Web research; not a live provider booking quote'});
+ }catch(e){
+  if(e.name==='TimeoutError'||e.name==='AbortError')return res.status(504).json({error:'The ride search took too long. Please try again.'});
+  next(e);
+ }
+});
+
 app.get('/api/health',(req,res)=>res.json({status:'ok',databaseConfigured:Boolean(pool),service:'ride-finder-pro'}));
 app.get('/api/owner/session',requireDb,requireAdmin,(req,res)=>res.json({authorized:true}));
 
