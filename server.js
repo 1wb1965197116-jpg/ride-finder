@@ -576,6 +576,24 @@ app.post('/api/owner/providers/:id/fares',requireDb,requireAdmin,async(req,res,n
 app.get('/api/owner/providers/:id/fares',requireDb,requireAdmin,async(req,res,next)=>{
  try{const r=await pool.query('SELECT * FROM provider_fares WHERE provider_id=$1 ORDER BY created_at DESC LIMIT 250',[req.params.id]);res.json({fares:r.rows});}catch(e){next(e);}
 });
+app.get('/api/owner/published-fares',requireDb,requireAdmin,async(req,res,next)=>{
+ try{
+  const r=await pool.query(`SELECT f.*, p.name AS provider_name FROM provider_fares f JOIN providers p ON p.id=f.provider_id WHERE EXISTS (SELECT 1 FROM admin_audit_log a WHERE a.action='create' AND a.entity_type='fare' AND a.entity_id=f.id::text AND a.details->>'source'='published_fare_batch_2026-12-27') ORDER BY p.name,f.fare_label,f.id`);
+  res.json({fares:r.rows});
+ }catch(e){next(e);}
+});
+app.patch('/api/owner/fares/:id/verify-publish',requireDb,requireAdmin,async(req,res,next)=>{
+ try{
+  const text=typeof req.body.expires_at==='string'?req.body.expires_at:'';
+  const expiry=text?new Date(text):null;
+  if(!expiry||!Number.isFinite(expiry.getTime())||expiry<=new Date())return res.status(400).json({error:'Choose a future expiry date and time before verifying.'});
+  if(expiry>new Date(Date.now()+30*86400000))return res.status(400).json({error:'Expiry must be within 30 days; source rates need regular review.'});
+  const r=await pool.query(`UPDATE provider_fares SET expires_at=$2,verified=true,moderation_status='approved',verified_at=NOW(),moderation_note='Owner checked source and conditions.' WHERE id=$1 AND source_url IS NOT NULL RETURNING *`,[req.params.id,expiry]);
+  if(!r.rowCount)return res.status(404).json({error:'Fare not found or source URL missing.'});
+  await audit(pool,'moderate','fare',r.rows[0].id,{status:'approved',verified:true,expires_at:expiry.toISOString()});
+  res.json({fare:r.rows[0],note:'Approved and verified. Public visibility also depends on provider eligibility and fare freshness.'});
+ }catch(e){next(e);}
+});
 app.patch('/api/owner/fares/:id/moderation',requireDb,requireAdmin,async(req,res,next)=>{
  try{
   const status=clean(req.body.status,20),note=clean(req.body.note,1000);

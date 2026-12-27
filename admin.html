@@ -82,9 +82,11 @@
     <button id="fillKnownLocations" type="button">Fill the 13 known locations</button>
     <div id="fillKnownStatus" class="status" role="status" aria-live="polite">Not submitted.</div>
     <h2>Load published rates</h2>
-    <p>Loads the supplied rates observed December 27, 2026 for exact, unique provider names. Skips ambiguous names and providers with existing fares. New fare entries are pending and unverified, with no expiry assigned; they will not show publicly yet.</p>
+    <p>Loads the supplied rates observed December 27, 2026 for exact, unique provider names. Skips ambiguous names and providers with existing fares. New fare entries are pending and unverified, with no expiry or effective date assigned. Verify & approve records your review, but these entries will not be publicly ranked while the effective date and route or unit details remain unresolved.</p>
     <button id="loadPublishedFares" type="button">Load published rates</button>
     <div id="publishedFaresStatus" class="status" role="status" aria-live="polite">Not submitted.</div>
+    <button id="refreshPublishedFares" type="button" class="secondary">Show staged rates</button>
+    <div id="publishedFaresList" class="status" aria-live="polite">Tap Show staged rates to review.</div>
     <h2>Import nationwide provider listings</h2>
     <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Add country_code (default US), state_code, city, and postal_code to make nationwide filtering precise. Imports are limited to 100 records. When more than one record shares a name and country, the row is skipped for inventory review, even if locations differ. Otherwise matching city or state updates the record; conflicting locations are separate. A unique existing name with no city or state can be updated when the new row supplies a location. Unclear matches are skipped. Omitted or empty fields are kept. New records enter pending moderation and possible duplicates are flagged.</p>
     <label for="bulkProviders">Provider records (JSON)</label>
@@ -286,6 +288,29 @@
     try { localStorage.removeItem(tokenKey); localStorage.removeItem(legacyKey); lockOwner('Saved access removed. Set up a PIN and token again.'); }
     catch { lockOwner('Could not remove saved access. Clear this site’s browser data.'); }
   });
+  function fareReviewRow(f,showProvider=false){
+    const row=document.createElement('div'); row.className='status';
+    const title=document.createElement('p');title.textContent=(showProvider?f.provider_name+' · ':'')+(Number(f.amount_cents)/100).toFixed(2)+' '+f.currency+' · '+f.fare_label+' · '+f.moderation_status+' · '+(f.verified?'verified':'not verified');row.append(title);
+    if(f.source_url){const link=document.createElement('a');link.href=f.source_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open source';row.append(link);}
+    const label=document.createElement('label');label.textContent='Expiry date and time (within 30 days)';const expiry=document.createElement('input');expiry.type='datetime-local';label.append(expiry);row.append(label);
+    const button=document.createElement('button');button.type='button';button.textContent='Verify & approve';row.append(button);
+    const status=document.createElement('p');status.setAttribute('role','status');row.append(status);
+    button.addEventListener('click',async()=>{
+      if(!expiry.value){status.textContent='Choose an expiry date and time before verifying.';return;}
+      const date=new Date(expiry.value);if(!Number.isFinite(date.getTime())){status.textContent='Choose a valid expiry date and time.';return;}
+      button.disabled=true;try{
+        const result=await api('/api/owner/fares/'+encodeURIComponent(f.id)+'/verify-publish',{method:'PATCH',body:JSON.stringify({expires_at:date.toISOString()})});
+        if(!result.fare?.verified||result.fare.moderation_status!=='approved')throw Error('Approval not confirmed.');
+        status.textContent=result.note+' For imported rates, public ranking is unavailable until route, unit and freshness requirements are met.';
+        title.textContent=(showProvider?f.provider_name+' · ':'')+(Number(f.amount_cents)/100).toFixed(2)+' '+f.currency+' · '+f.fare_label+' · approved · verified';
+      }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
+    });return row;
+  }
+  el('refreshPublishedFares').addEventListener('click',async()=>{
+    const box=el('publishedFaresList');box.textContent='Loading staged rates…';
+    try{const data=await api('/api/owner/published-fares');box.replaceChildren();if(!data.fares.length)box.textContent='No staged rates found.';data.fares.forEach(f=>box.append(fareReviewRow(f,true)));}
+    catch(e){box.textContent=e.message;}
+  });
   el('loadPublishedFares').addEventListener('click',async()=>{
     const button=el('loadPublishedFares');if(button.disabled)return;button.disabled=true;
     message('publishedFaresStatus','Loading rates…');
@@ -293,6 +318,7 @@
       const result=await api('/api/owner/providers/load-published-fares',{method:'POST',body:'{}'});
       if(!Array.isArray(result.results))throw Error('Unexpected server response');
       message('publishedFaresStatus',result.results.map(r=>r.name+(r.id?' ['+r.id+']':'')+': '+(r.status==='loaded'?'Loaded '+r.count+' pending fare records':r.reason)).join('\n')+'\n'+result.note);
+      el('refreshPublishedFares').click();
     }catch(e){message('publishedFaresStatus',e.status===401?'Owner access rejected. Unlock and try again.':'Result unknown: '+e.message+'. Check fare records before retrying.');}
     finally{button.disabled=false;}
   });
@@ -389,7 +415,7 @@
         });
         const historyButton = document.createElement('button');
         historyButton.type='button'; historyButton.className='secondary'; historyButton.textContent='View fare history';
-        historyButton.addEventListener('click', async()=>{ try { const data=await api('/api/owner/providers/'+encodeURIComponent(p.id)+'/fares'); const panel=document.createElement('div'); panel.className='status fare-history'; panel.textContent='Fare history: '+data.fares.length+' record(s).'; data.fares.forEach(f=>{const row=document.createElement('p');row.textContent=(Number(f.amount_cents)/100).toFixed(2)+' '+f.currency+' · '+f.fare_label+' · '+(f.vehicle_class||'unspecified')+' · '+f.min_passengers+'–'+(f.passenger_capacity??'unlimited')+' passengers'+(f.wheelchair_spaces!=null?' · '+f.wheelchair_spaces+' wheelchair spaces':'')+(f.boarding_method?' · boarding: '+f.boarding_method:'')+' · '+f.moderation_status+' · '+new Date(f.created_at).toLocaleString();panel.append(row);if(f.moderation_status!=='approved'){const b=document.createElement('button');b.type='button';b.textContent='Approve fare';b.addEventListener('click',async()=>{try{await api('/api/owner/fares/'+encodeURIComponent(f.id)+'/moderation',{method:'PATCH',body:JSON.stringify({status:'approved',verified:true,note:'Owner checked source and conditions.'})});historyButton.click();}catch(e){message('providerInventory',e.message);}});panel.append(b);}});item.append(panel); } catch(e){message('providerInventory',e.message);} });
+        historyButton.addEventListener('click', async()=>{ try { const data=await api('/api/owner/providers/'+encodeURIComponent(p.id)+'/fares'); const panel=document.createElement('div'); panel.className='status fare-history'; panel.textContent='Fare history: '+data.fares.length+' record(s).'; data.fares.forEach(f=>panel.append(fareReviewRow(f))); item.append(panel); } catch(e){message('providerInventory',e.message);} });
         item.append(title, detail, edit, approve, suspend, historyButton, deleteButton);
         box.append(item);
         providerCards.push({card:item,provider:p});
