@@ -46,6 +46,10 @@ function fareComparability(fare, requirements={}) {
  if(routeRequested&&!routeSpecific) reasons.push('route_unconfirmed');
  return {comparable:reasons.length===0,reasons,route_status:routeSpecific?'route_specific':'general_rate'};
 }
+function accessibleVehicleFit(fare, wheelchairSpaces=1) {
+ if(!Number.isInteger(wheelchairSpaces)||wheelchairSpaces<1||wheelchairSpaces>8)return false;
+ return fare?.vehicle_class==='wheelchair_accessible'&&Number.isInteger(fare.wheelchair_spaces)&&fare.wheelchair_spaces>=wheelchairSpaces&&['ramp','lift'].includes(fare.boarding_method);
+}
 function groupTripFeasible(fares, passengers, bags=0) {
  if(!Array.isArray(fares)||!fares.length||!Number.isInteger(passengers)||passengers<1||!Number.isInteger(bags)||bags<0)return false;
  let minimum=0,seats=0,luggage=0;
@@ -128,11 +132,12 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
   const bags=Math.min(50,Math.max(0,Number.parseInt(req.query.bags||'0',10)||0));
   const vehicle=clean(req.query.vehicle_class,40);
   const groupOptions=req.query.group_options==='true';
+  const wheelchairSpaces=Math.min(8,Math.max(0,Number.parseInt(req.query.wheelchair_spaces||'0',10)||0));
   const r=await pool.query(`
    SELECT p.id,p.name,p.category,p.phone,p.website,p.booking_url,p.service_area,p.country_code,p.state_code,p.city,p.postal_code,p.description,
           p.moderation_status,p.verified,
           f.id AS fare_id,f.amount_cents,f.currency,f.fare_label,f.passenger_capacity,
-          f.min_passengers,f.vehicle_class,f.luggage_capacity,f.pickup_area,f.destination_area,f.effective_at,f.expires_at,
+          f.min_passengers,f.vehicle_class,f.luggage_capacity,f.wheelchair_spaces,f.boarding_method,f.pickup_area,f.destination_area,f.effective_at,f.expires_at,
           CASE WHEN f.amount_cents IS NULL THEN NULL
                WHEN f.min_passengers IS NOT NULL AND f.passenger_capacity IS NOT NULL
                THEN f.amount_cents::numeric / GREATEST(1,$5)
@@ -148,7 +153,7 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
           CASE WHEN f.pickup_area IS NOT NULL AND f.destination_area IS NOT NULL THEN 'route_specific' ELSE 'general_rate' END AS route_status
    FROM providers p
    LEFT JOIN LATERAL (
-    SELECT id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,pickup_area,destination_area,effective_at,expires_at
+    SELECT id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,wheelchair_spaces,boarding_method,pickup_area,destination_area,effective_at,expires_at
     FROM provider_fares
     WHERE provider_id=p.id AND verified=TRUE AND moderation_status='approved'
       AND currency='USD' AND source_url IS NOT NULL AND expires_at IS NOT NULL AND expires_at>NOW() AND expires_at<=NOW()+INTERVAL '30 days' AND effective_at>=NOW()-INTERVAL '30 days'
@@ -156,12 +161,14 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
       AND (passenger_capacity IS NULL OR $12::boolean OR passenger_capacity >= $5)
       AND (luggage_capacity IS NULL OR $12::boolean OR luggage_capacity >= $6)
       AND (vehicle_class IS NULL OR $7::text IS NULL OR vehicle_class=$7)
+      AND ($13::int=0 OR (vehicle_class='wheelchair_accessible' AND wheelchair_spaces >= $13 AND boarding_method IN ('ramp','lift')))
       AND (pickup_area IS NULL OR $3::text IS NOT NULL AND pickup_area ILIKE '%'||$3||'%')
       AND (destination_area IS NULL OR $4::text IS NOT NULL AND destination_area ILIKE '%'||$4||'%')
     ORDER BY
       CASE WHEN passenger_capacity IS NULL THEN 1 ELSE 0 END,
       CASE WHEN $6::int>0 AND luggage_capacity IS NULL THEN 1 ELSE 0 END,
       CASE WHEN $7::text IS NOT NULL AND vehicle_class IS NULL THEN 1 ELSE 0 END,
+      CASE WHEN $13::int>0 AND (wheelchair_spaces IS NULL OR boarding_method IS NULL) THEN 1 ELSE 0 END,
       CASE WHEN ($3::text IS NOT NULL OR $4::text IS NOT NULL) AND (pickup_area IS NULL OR destination_area IS NULL) THEN 1 ELSE 0 END,
       amount_cents ASC LIMIT 1
    ) f ON TRUE
@@ -173,9 +180,9 @@ app.get('/api/providers',requireDb,async(req,res,next)=>{
      AND ($10::text IS NULL OR p.city ILIKE '%'||$10||'%')
      AND ($11::text IS NULL OR p.postal_code ILIKE '%'||$11||'%')
    ORDER BY CASE WHEN f.amount_cents IS NULL THEN 1 ELSE 0 END,
-            CASE WHEN f.amount_cents IS NOT NULL AND f.passenger_capacity IS NOT NULL AND f.passenger_capacity >= $5 AND ($6::int=0 OR (f.luggage_capacity IS NOT NULL AND f.luggage_capacity >= $6)) AND ($7::text IS NULL OR f.vehicle_class IS NOT NULL) AND (($3::text IS NULL AND $4::text IS NULL) OR (f.pickup_area IS NOT NULL AND f.destination_area IS NOT NULL)) THEN 0 ELSE 1 END,
+            CASE WHEN f.amount_cents IS NOT NULL AND f.passenger_capacity IS NOT NULL AND f.passenger_capacity >= $5 AND ($6::int=0 OR (f.luggage_capacity IS NOT NULL AND f.luggage_capacity >= $6)) AND ($7::text IS NULL OR f.vehicle_class IS NOT NULL) AND ($13::int=0 OR (f.wheelchair_spaces >= $13 AND f.boarding_method IN ('ramp','lift'))) AND (($3::text IS NULL AND $4::text IS NULL) OR (f.pickup_area IS NOT NULL AND f.destination_area IS NOT NULL)) THEN 0 ELSE 1 END,
             f.amount_cents ASC,p.name ASC LIMIT 200`,
-   [area||null,categories.has(category)?category:null,pickup||null,destination||null,passengers,bags,vehicleClasses.has(vehicle)?vehicle:null,country,state||null,city||null,postal||null,groupOptions]);
+   [area||null,categories.has(category)?category:null,pickup||null,destination||null,passengers,bags,vehicleClasses.has(vehicle)?vehicle:null,country,state||null,city||null,postal||null,groupOptions,wheelchairSpaces]);
   res.json({providers:r.rows,note:'Verified fares are ranked by fit before price. A fare with unknown passenger, luggage, vehicle-size, or route details is shown as unconfirmed and ranked after fully comparable fares. General rates are not presented as route-specific quotes.'});
  } catch(e){next(e);}
 });
@@ -327,20 +334,26 @@ app.post('/api/owner/providers/:id/fares',requireDb,requireAdmin,async(req,res,n
   const minPassengers=req.body.min_passengers==null?1:Number(req.body.min_passengers);
   const luggage=req.body.luggage_capacity==null?null:Number(req.body.luggage_capacity);
   const vehicle=clean(req.body.vehicle_class,40)||null, source=req.body.source_url?safeUrl(req.body.source_url):null;
+  const wheelchairSpaces=req.body.wheelchair_spaces==null?null:Number(req.body.wheelchair_spaces);
+  const boardingMethod=clean(req.body.boarding_method,20)||null;
   if(!Number.isSafeInteger(amount)||amount<0)return res.status(400).json({error:'Fare must be a non-negative integer amount in cents.'});
   if(!label)return res.status(400).json({error:'Fare description is required.'});
   if(!/^[A-Z]{3}$/.test(currency))return res.status(400).json({error:'Currency must be a three-letter code.'});
   if(!Number.isInteger(minPassengers)||minPassengers<1||minPassengers>100||capacity!==null&&(!Number.isInteger(capacity)||capacity<minPassengers||capacity>100))return res.status(400).json({error:'Passenger capacity range is invalid.'});
   if(luggage!==null&&(!Number.isInteger(luggage)||luggage<0||luggage>100))return res.status(400).json({error:'Luggage capacity must be between 0 and 100.'});
   if(vehicle&&!vehicleClasses.has(vehicle))return res.status(400).json({error:'Choose a supported vehicle class.'});
+  if(wheelchairSpaces!==null&&(!Number.isInteger(wheelchairSpaces)||wheelchairSpaces<0||wheelchairSpaces>8))return res.status(400).json({error:'Wheelchair spaces must be between 0 and 8.'});
+  if(boardingMethod&&!['ramp','lift','not_specified'].includes(boardingMethod))return res.status(400).json({error:'Choose ramp, lift, or not specified for boarding method.'});
+  if((wheelchairSpaces!==null||boardingMethod)&&vehicle!=='wheelchair_accessible')return res.status(400).json({error:'Wheelchair spaces and boarding method require the wheelchair-accessible vehicle class.'});
+  if(vehicle==='wheelchair_accessible'&&wheelchairSpaces===null)return res.status(400).json({error:'Enter the confirmed number of wheelchair spaces for an accessible vehicle.'});
   if(req.body.source_url&&!source)return res.status(400).json({error:'Source URL must be HTTP or HTTPS.'});
   if(!source)return res.status(400).json({error:'A source URL is required for every fare record.'});
   const expiry=req.body.expires_at?new Date(req.body.expires_at):null;
   if(!expiry||!Number.isFinite(expiry.getTime())||expiry<=new Date())return res.status(400).json({error:'A valid future expiry date/time is required for every fare.'});
   if(expiry>new Date(Date.now()+30*86400000))return res.status(400).json({error:'Fare expiry cannot be more than 30 days away. Refresh the source regularly.'});
-  const r=await pool.query(`INSERT INTO provider_fares(provider_id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,pickup_area,destination_area,source_url,expires_at,verified,moderation_status)
-   SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending' FROM providers WHERE id=$1 RETURNING *`,
-   [req.params.id,amount,currency,label,capacity,minPassengers,vehicle,luggage,clean(req.body.pickup_area,120)||null,clean(req.body.destination_area,120)||null,source,expiry,req.body.verified===true]);
+  const r=await pool.query(`INSERT INTO provider_fares(provider_id,amount_cents,currency,fare_label,passenger_capacity,min_passengers,vehicle_class,luggage_capacity,wheelchair_spaces,boarding_method,pickup_area,destination_area,source_url,expires_at,verified,moderation_status)
+   SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'pending' FROM providers WHERE id=$1 RETURNING *`,
+   [req.params.id,amount,currency,label,capacity,minPassengers,vehicle,luggage,wheelchairSpaces,boardingMethod,clean(req.body.pickup_area,120)||null,clean(req.body.destination_area,120)||null,source,expiry,req.body.verified===true]);
   if(!r.rowCount)return res.status(404).json({error:'Provider not found.'});
   await audit(pool,'create','fare',r.rows[0].id,{provider_id:req.params.id,moderation_status:'pending'});
   res.status(201).json({fare:r.rows[0],note:'Fare history is append-only. New fares start pending moderation and are not public until approved.'});
@@ -367,4 +380,4 @@ app.get('/admin',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.get('/admin.html',(req,res)=>res.sendFile(path.join(root,'admin.html')));
 app.use((err,req,res,next)=>{console.error('Request failed:',err.message);res.status(500).json({error:'An unexpected server error occurred.'});});
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))app.listen(port,'0.0.0.0',()=>console.log('Ride Finder Pro listening on '+port));
-export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness,fareComparability,groupTripFeasible,validDirectoryCheckStatus};
+export {app,normalizeProvider,safeUrl,normalizeMatchText,normalizePhone,websiteHost,duplicateScore,fareFreshness,fareComparability,groupTripFeasible,accessibleVehicleFit,validDirectoryCheckStatus};
