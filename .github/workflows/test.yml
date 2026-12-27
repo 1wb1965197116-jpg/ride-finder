@@ -9,6 +9,23 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ridefinder
+          POSTGRES_PASSWORD: ridefinder-ci-password
+          POSTGRES_DB: ridefinder_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ridefinder -d ridefinder_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://ridefinder:ridefinder-ci-password@localhost:5432/ridefinder_test
+      DATABASE_SSL: 'false'
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -18,7 +35,9 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Run validation tests
+      - name: Run unit and PostgreSQL integration tests
         run: npm test
       - name: Check server syntax
         run: node --check server.js
+      - name: Check integration test syntax
+        run: node --check tests/db-integration.test.js
