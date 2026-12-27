@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, fareComparability, groupTripFeasible, accessibleVehicleFit, validDirectoryCheckStatus } from '../server.js';
+import { normalizeProvider, safeUrl, normalizeMatchText, normalizePhone, websiteHost, duplicateScore, fareFreshness, fareComparability, groupTripFeasible, accessibleVehicleFit, airportFareCost, validDirectoryCheckStatus } from '../server.js';
 
 test('normalizes a valid provider record', () => {
   const provider = normalizeProvider({
@@ -113,6 +113,13 @@ test('accessible fare requires wheelchair class, enough spaces and a confirmed r
  assert.equal(accessibleVehicleFit({vehicle_class:'wheelchair_accessible',wheelchair_spaces:1,boarding_method:'lift'},2),false);
  assert.equal(accessibleVehicleFit({vehicle_class:'wheelchair_accessible',wheelchair_spaces:2,boarding_method:'not_specified'},1),false);
  assert.equal(accessibleVehicleFit({vehicle_class:'van',wheelchair_spaces:2,boarding_method:'ramp'},1),false);
+});
+test('airport all-in price requires confirmed fee statuses and adds excluded charges',()=>{
+ const base={amount_cents:10000,airport_fee_status:'included',parking_fee_status:'not_applicable',toll_fee_status:'included'};
+ assert.equal(airportFareCost(base),10000);
+ assert.equal(airportFareCost({...base,airport_fee_status:'unknown'}),null);
+ assert.equal(airportFareCost({...base,parking_fee_status:'excluded',parking_fee_cents:null}),null);
+ assert.equal(airportFareCost({...base,parking_fee_status:'excluded',parking_fee_cents:1500,toll_fee_status:'excluded',toll_fee_cents:800}),12300);
 });
 test('accessible fare rejects invalid requested wheelchair counts',()=>{
  assert.equal(accessibleVehicleFit({vehicle_class:'wheelchair_accessible',wheelchair_spaces:8,boarding_method:'lift'},0),false);
