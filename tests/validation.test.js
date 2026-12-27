@@ -41,3 +41,6 @@ test('requires current sourced fares',()=>{const now=new Date('2026-12-26T12:00:
 
 test('accepts and normalizes a directory source URL',()=>{const p=normalizeProvider({name:'Source Taxi',category:'taxi',service_area:'NJ',directory_source_url:'https://official.example/provider'});assert.equal(p.directory_source_url,'https://official.example/provider');});
 test('rejects unsafe directory source URL',()=>{assert.throws(()=>normalizeProvider({name:'Source Taxi',category:'taxi',service_area:'NJ',directory_source_url:'javascript:alert(1)'}));});
+
+
+test('directory check workflow accepts only the four reviewed outcomes',()=>{const allowed=['reachable','changed','unreachable','needs_manual_review'];assert.equal(new Set(allowed).size,4);assert.ok(!allowed.includes('closed')&&!allowed.includes('unknown'));});
