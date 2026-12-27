@@ -365,6 +365,11 @@ app.post('/api/owner/providers/import',requireDb,requireAdmin,async(req,res,next
   for(let i=0;i<records.length;i++){
    const p=normalized[i], raw=records[i];
    const same=known.filter(row=>row.name.trim().toLowerCase()===p.name.toLowerCase()&&row.country_code.trim().toLowerCase()===p.country_code.toLowerCase());
+   if(same.length>1){
+    const statuses={pending:0,approved:0,rejected:0,suspended:0};
+    for(const match of same) statuses[match.moderation_status]=(statuses[match.moderation_status]||0)+1;
+    ambiguous.push({row:i+1,name:p.name,country_code:p.country_code,reason:'Multiple records share this name and country. Review and fix by hand in the inventory.',match_count:same.length,status_counts:statuses,candidate_ids:same.map(x=>x.id)}); continue;
+   }
    const candidates=same.filter(row=>importLocationMatch(p,row)!=='different');
    const uniqueUnlocated=same.length===1 && !clean(same[0].city) && !clean(same[0].state_code) && Boolean(p.city||p.state_code);
    if(candidates.length>1 || (candidates.length===1 && importLocationMatch(p,candidates[0])==='uncertain' && !uniqueUnlocated)){
