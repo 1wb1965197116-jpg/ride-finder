@@ -125,6 +125,8 @@
        <div><label for="meetGreetStatus">Meet-and-greet</label><select id="meetGreetStatus"><option value="unknown">Unknown</option><option value="yes">Available</option><option value="no">Not offered</option></select></div>
        <div><label for="flightTrackingStatus">Flight tracking</label><select id="flightTrackingStatus"><option value="unknown">Unknown</option><option value="yes">Available</option><option value="no">Not offered</option></select></div>
       </div>
+      <label for="effectiveDate">Fare effective date *</label><input id="effectiveDate" type="date" required>
+      <p class="muted">Choose the calendar date this published fare became valid. The default is today.</p>
       <label for="expires">Expiry date/time *</label><input id="expires" type="datetime-local" required>
       <div class="grid">
         <div><label for="pickup">Pickup area</label><input id="pickup" maxlength="120"></div>
@@ -373,6 +375,9 @@
       el('loadProviders').click();
     } catch (error) { message('providerStatus', error.message); }
   });
+  const todayLocal = new Date();
+  const localDateValue = new Date(todayLocal.getTime()-todayLocal.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  el('effectiveDate').value = localDateValue;
   el('vehicleClass').addEventListener('change',()=>{el('accessibleFareFields').classList.toggle('hidden',el('vehicleClass').value!=='wheelchair_accessible');});
   el('fareForm').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -389,7 +394,7 @@
         toll_fee_status:el('tollFeeStatus').value, toll_fee_cents:el('tollFeeAmount').value!==''?Math.round(Number(el('tollFeeAmount').value)*100):null,
         meet_greet_status:el('meetGreetStatus').value, flight_tracking_status:el('flightTrackingStatus').value,
         pickup_area:el('pickup').value, destination_area:el('destination').value,
-        source_url:el('source').value, expires_at:el('expires').value ? new Date(el('expires').value).toISOString() : null,
+        source_url:el('source').value, effective_at:el('effectiveDate').value, expires_at:el('expires').value ? new Date(el('expires').value).toISOString() : null,
         verified:false
       };
       const result = await api('/api/owner/providers/' + encodeURIComponent(currentProviderId) + '/fares', { method:'POST', body:JSON.stringify(data) });
