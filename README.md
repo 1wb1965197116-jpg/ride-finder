@@ -30,7 +30,7 @@ Render deployment is intentionally deferred. The Render configuration has not ye
 - Node.js 22 / Express API with health endpoint and public provider search.
 - PostgreSQL schema for shared providers, verified published fares, and owner audit events.
 - Owner-only provider inventory, create/update, and fare publishing endpoints protected by the `OWNER_ADMIN_TOKEN` bearer token.
-- The owner page can load existing records, search by name/city/state/ZIP/phone/service area, filter by moderation status, and edit provider details. Inventory search and status filters run on the server with 50-record pages (maximum 100 per request), so large nationwide directories are not capped at the first 500 rows.
+- The owner page can load existing records, search by name/city/state/ZIP/phone/service area, filter by moderation status, edit provider details, and inspect a paginated, filterable owner activity history. Inventory search and status filters run on the server with 50-record pages (maximum 100 per request), so large nationwide directories are not capped at the first 500 rows.
 - The main trip screen can query the shared directory using pickup area, destination, and passenger count.
 - Provider and fare input validation, HTTP(S)-only URLs, source URL required for verified fares, future-expiry validation, request-size limits, security headers, and API rate limiting.
 - GitHub Actions checks install Node.js 22 dependencies, run the tests, and check server syntax on pushes and pull requests.
@@ -48,9 +48,9 @@ The backend and shared-directory search integration are committed but not deploy
 
 ## Remaining work
 1. Add provider moderation states, fare history management, and richer route/vehicle comparability.
-2. Add database-backed API integration tests and richer comparable-fare rules.
+2. Expand database-backed API integration coverage and richer comparable-fare rules.
 3. Populate the nationwide directory only from checked, real provider records.
-4. Expand API integration tests and monitor operations after database provisioning.
+4. Continue expanding API integration tests and monitor operations after database provisioning.
 5. Deploy only after the owner approves the hosting plan and database cost.
 6. Optional RoadGuardian link later, by a simple link only after explicit approval.
 
@@ -120,3 +120,11 @@ Run the full updated `schema.sql` against the PostgreSQL database before startin
 - Run the full updated `schema.sql` before using this release. Existing provider rows receive the default country code `US`; state, city, and postal code remain blank until the owner updates them. No geographic values are guessed from the old free-text service area.
 - State and location fields improve filtering but do not establish that a provider serves every ZIP code in a state. The provider's service area still requires owner verification.
 
+
+
+## Owner activity history
+- Owner actions are recorded in `admin_audit_log`, including provider creation/import, provider edits, moderation decisions, fare creation/moderation, duplicate decisions, and directory checks.
+- The owner-only `GET /api/owner/audit-log` endpoint supports action and record-type filters plus server-side pagination (10–100 records per page).
+- The admin page includes an activity-history panel. It displays action, record type, record ID, timestamp, and structured action details.
+- Audit history is read-only from the admin interface; it does not expose owner credentials.
+- PostgreSQL CI integration tests verify that provider, fare, moderation, and directory-check actions are recorded and can be filtered.
