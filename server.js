@@ -45,15 +45,19 @@ const requireAdmin = (req,res,next) => {
 };
 const requireDb = (req,res,next) => pool ? next() : res.status(503).json({error:'Database is not configured yet.'});
 function normalizeProvider(x={}) {
+  const rawCountry=typeof x.country_code==='string'?x.country_code.trim():'US';
+  const rawState=typeof x.state_code==='string'?x.state_code.trim():'';
   const p={name:clean(x.name,160),category:clean(x.category,40),service_area:clean(x.service_area,240),
-    country_code:(clean(x.country_code||'US',2)||'US').toUpperCase(),
-    state_code:clean(x.state_code,2).toUpperCase()||null,city:clean(x.city,120)||null,
+    country_code:(rawCountry||'US').toUpperCase(),
+    state_code:rawState.toUpperCase()||null,city:clean(x.city,120)||null,
     postal_code:clean(x.postal_code,20).toUpperCase()||null,
     phone:clean(x.phone,40)||null,website:x.website?safeUrl(x.website):null,booking_url:x.booking_url?safeUrl(x.booking_url):null,
     description:clean(x.description,1000)||null,verification_notes:clean(x.verification_notes,1000)||null,directory_source_url:x.directory_source_url?safeUrl(x.directory_source_url):null};
   if(p.name.length<2) throw Error('Provider name must be at least 2 characters.');
   if(!categories.has(p.category)) throw Error('Choose a supported provider category.');
   if(!p.service_area) throw Error('Service area is required.');
+  if(!/^[A-Za-z]{2}$/.test(rawCountry||'US')) throw Error('Country code must be exactly two letters.');
+  if(rawState&&!/^[A-Za-z]{2}$/.test(rawState)) throw Error('For US listings, state code must be exactly two letters.');
   if(!/^[A-Z]{2}$/.test(p.country_code)) throw Error('Country code must be a two-letter ISO code.');
   if(p.state_code&&!/^[A-Z]{2}$/.test(p.state_code)) throw Error('For US listings, state code must be two letters.');
   if(p.postal_code&&!/^[A-Z0-9 -]{3,20}$/.test(p.postal_code)) throw Error('Postal code format is invalid.');
