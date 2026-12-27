@@ -39,5 +39,7 @@ jobs:
         run: npm test
       - name: Check server syntax
         run: node --check server.js
+      - name: Check migration syntax
+        run: node --check migrate.js
       - name: Check integration test syntax
         run: node --check tests/db-integration.test.js
