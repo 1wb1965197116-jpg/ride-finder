@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS provider_fares (
  min_passengers INTEGER NOT NULL DEFAULT 1 CHECK(min_passengers BETWEEN 1 AND 100),
  vehicle_class TEXT CHECK(vehicle_class IS NULL OR vehicle_class IN ('sedan','premium','suv','xl','van','minibus','wheelchair_accessible','other')),
  luggage_capacity INTEGER CHECK(luggage_capacity IS NULL OR luggage_capacity>=0),
+ wheelchair_spaces INTEGER CHECK(wheelchair_spaces IS NULL OR wheelchair_spaces BETWEEN 0 AND 8),
+ boarding_method TEXT CHECK(boarding_method IS NULL OR boarding_method IN ('ramp','lift','not_specified')),
  pickup_area TEXT, destination_area TEXT, source_url TEXT,
  effective_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expires_at TIMESTAMPTZ,
  verified BOOLEAN NOT NULL DEFAULT FALSE,
@@ -52,6 +54,8 @@ CREATE TABLE IF NOT EXISTS provider_fares (
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS min_passengers INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS vehicle_class TEXT;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS luggage_capacity INTEGER;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS wheelchair_spaces INTEGER;
+ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS boarding_method TEXT;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'pending';
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS moderation_note TEXT;
 ALTER TABLE provider_fares ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
