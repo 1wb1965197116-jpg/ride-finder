@@ -171,7 +171,7 @@ app.post('/api/ai/category-comparison',rideAiLimiter,async(req,res)=>{
  }catch{return res.status(502).json({error:'AI summary unavailable; record comparison is still shown.'});}
 });
 
-app.get('/api/health',(req,res)=>res.json({status:'ok',databaseConfigured:Boolean(pool),service:'ride-finder-pro'}));
+app.get('/api/health',(req,res)=>res.json({status:'ok',databaseConfigured:Boolean(pool),service:'ride-finder-pro',commit:process.env.RENDER_GIT_COMMIT||null}));
 app.get('/api/owner/session',requireDb,requireAdmin,(req,res)=>res.json({authorized:true}));
 
 app.get('/api/owner/audit-log',requireDb,requireAdmin,async(req,res,next)=>{

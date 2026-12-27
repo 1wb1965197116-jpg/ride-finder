@@ -272,7 +272,7 @@
       const providers=JSON.parse(el('bulkProviders').value);
       if(!Array.isArray(providers))throw new Error('Paste a JSON array of provider records.');
       const result=await api('/api/owner/providers/import',{method:'POST',body:JSON.stringify({providers})});
-      message('importStatus','Created '+result.created+', updated '+result.updated+', skipped '+result.skipped+'. '+result.flagged_duplicates+' new possible duplicates flagged for review.'+(result.ambiguous.length?' Skipped rows: '+result.ambiguous.map(x=>x.row+' ('+x.name+'): '+x.reason).join('; '):''));
+      message('importStatus',(result.created===0&&result.updated===0?'NO RECORDS CHANGED. ':'Import processed. ')+'Created '+result.created+', updated '+result.updated+', skipped '+result.skipped+'. '+result.flagged_duplicates+' new possible duplicates flagged for review.'+(result.ambiguous.length?' Skipped rows: '+result.ambiguous.map(x=>x.row+' ('+x.name+'): '+x.reason).join('; '):''));
       if(!result.skipped)el('bulkProviders').value='';el('loadProviders').click();el('loadReviewQueue').click();
     }catch(e){message('importStatus',e.message);}
   });

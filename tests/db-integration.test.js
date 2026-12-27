@@ -80,6 +80,13 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     assert.equal(db.rows[0].verified,true); assert.equal(db.rows[0].moderation_status,'approved');
     response=await postImport([{...row,state_code:undefined}]); result=await response.json(); assert.equal(result.updated,1);
     response=await postImport([{...row,city:undefined,state_code:undefined}]); result=await response.json(); assert.equal(result.skipped,1); assert.equal(result.created,0);
+    // An earlier duplicate anywhere in inventory makes an unlocated match ambiguous, even if approved.
+    await pool.query(`INSERT INTO providers(name,category,service_area,country_code,state_code,city,directory_source_url) VALUES ('Hidden Duplicate Taxi','taxi','Las Vegas','US',NULL,NULL,'https://example.com'),('Hidden Duplicate Taxi','taxi','Las Vegas','US','NV','Las Vegas','https://example.com')`);
+    response=await postImport([{...row,name:'Hidden Duplicate Taxi',city:'Las Vegas',state_code:'NV'}]); result=await response.json();
+    assert.equal(response.status,201); assert.equal(result.updated,0); assert.equal(result.created,0); assert.equal(result.skipped,1);
+    assert.equal(result.ambiguous[0].candidate_ids.length,2);
+    db=await pool.query("SELECT city,state_code FROM providers WHERE name='Hidden Duplicate Taxi' AND city IS NULL"); assert.equal(db.rows[0].state_code,null);
+
     response = await postImport([row]);
     assert.equal(response.status,201);
     result = await response.json();
