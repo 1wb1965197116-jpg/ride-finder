@@ -86,6 +86,18 @@
     <button id="loadReviewQueue" class="secondary" type="button">Refresh review queue</button>
     <div id="reviewQueue" class="status" aria-live="polite">Connect first to view the queue.</div>
   </section>
+  <section id="auditPanel" class="panel hidden">
+    <h2>Owner activity history</h2>
+    <p class="muted">Review administrative actions, moderation decisions, provider changes, and fare updates. Newest actions appear first.</p>
+    <div class="grid">
+      <div><label for="auditAction">Action filter</label><select id="auditAction"><option value="">All actions</option><option value="create">Create</option><option value="update">Update</option><option value="moderate">Moderation</option><option value="bulk_import">Bulk import</option><option value="directory_check">Directory check</option><option value="duplicate_review">Duplicate review</option></select></div>
+      <div><label for="auditEntity">Record type</label><select id="auditEntity"><option value="">All records</option><option value="provider">Provider</option><option value="fare">Fare</option></select></div>
+    </div>
+    <button id="loadAudit" class="secondary" type="button">Load activity history</button>
+    <p id="auditCount" class="muted">Activity history not loaded.</p>
+    <div id="auditHistory" class="status" aria-live="polite">Connect first to view owner activity.</div>
+    <div class="grid"><button id="auditPrev" class="secondary" type="button" disabled>Previous page</button><button id="auditNext" class="secondary" type="button" disabled>Next page</button></div>
+  </section>
   <section id="farePanel" class="panel hidden">
     <h2>Publish a fare for the provider just added</h2>
     <p class="muted">Enter a real published price with its conditions. A fare is not price-ranked publicly unless you mark it verified. Set an expiry when the price may change.</p>
@@ -142,6 +154,7 @@
       await api('/api/owner/session');
       el('providerPanel').classList.remove('hidden');
       el('reviewPanel').classList.remove('hidden');
+      el('auditPanel').classList.remove('hidden');
       el('directoryPanel').classList.remove('hidden');
       el('importPanel').classList.remove('hidden');
       message('authStatus', 'Connected. Owner authorization accepted.');
@@ -251,6 +264,30 @@
       });
     }catch(e){const p=document.createElement('p');p.textContent=e.message;box.append(p);}
   }
+  let auditPage=1,auditPages=1;
+  el('loadAudit').addEventListener('click',async()=>{
+    const box=el('auditHistory');box.replaceChildren();
+    try{
+      const params=new URLSearchParams({page:String(auditPage),limit:'50'});
+      if(el('auditAction').value)params.set('action',el('auditAction').value);
+      if(el('auditEntity').value)params.set('entity_type',el('auditEntity').value);
+      const data=await api('/api/owner/audit-log?'+params.toString());
+      auditPage=data.page||1;auditPages=data.total_pages||1;
+      message('auditCount',(data.total||0)+' activity records · Page '+auditPage+' of '+auditPages);
+      el('auditPrev').disabled=auditPage<=1;el('auditNext').disabled=auditPage>=auditPages;
+      if(!data.entries.length){box.textContent='No activity records match these filters.';return;}
+      data.entries.forEach(entry=>{
+        const row=document.createElement('div');row.className='status';
+        const title=document.createElement('strong');title.textContent=new Date(entry.created_at).toLocaleString()+' · '+entry.action.replaceAll('_',' ')+' · '+entry.entity_type+' #'+entry.entity_id;
+        const detail=document.createElement('p');detail.textContent=JSON.stringify(entry.details||{});
+        row.append(title,detail);box.append(row);
+      });
+    }catch(e){box.textContent=e.message;}
+  });
+  el('auditAction').addEventListener('change',()=>{auditPage=1;el('loadAudit').click();});
+  el('auditEntity').addEventListener('change',()=>{auditPage=1;el('loadAudit').click();});
+  el('auditPrev').addEventListener('click',()=>{if(auditPage>1){auditPage--;el('loadAudit').click();}});
+  el('auditNext').addEventListener('click',()=>{if(auditPage<auditPages){auditPage++;el('loadAudit').click();}});
   el('loadReviewQueue').addEventListener('click', async () => {
     const box=el('reviewQueue'); box.replaceChildren();
     try {
