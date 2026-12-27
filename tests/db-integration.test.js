@@ -111,6 +111,20 @@ test('PostgreSQL API integration: moderation, fare ranking, pagination, and dire
     publicBody = await publicSearch.json();
     assert.equal(publicBody.providers.length, 0, 'changed directory source must remove provider from public search');
 
+    const audit = await fetch(`${base}/api/owner/audit-log?page=1&limit=10`, { headers });
+    assert.equal(audit.status, 200);
+    const auditBody = await audit.json();
+    assert.ok(auditBody.total >= 4, 'owner actions should be recorded');
+    assert.ok(auditBody.entries.some(entry => entry.action === 'create' && entry.entity_type === 'provider'));
+    assert.ok(auditBody.entries.some(entry => entry.action === 'moderate' && entry.entity_type === 'fare'));
+    assert.ok(auditBody.entries.some(entry => entry.action === 'directory_check' && entry.entity_type === 'provider'));
+
+    const filteredAudit = await fetch(`${base}/api/owner/audit-log?entity_type=fare&limit=10`, { headers });
+    assert.equal(filteredAudit.status, 200);
+    const filteredAuditBody = await filteredAudit.json();
+    assert.ok(filteredAuditBody.entries.length >= 2);
+    assert.ok(filteredAuditBody.entries.every(entry => entry.entity_type === 'fare'));
+
     const history = await fetch(`${base}/api/owner/providers/${providerId}/directory-history`, { headers });
     assert.equal(history.status, 200);
     const historyBody = await history.json();
