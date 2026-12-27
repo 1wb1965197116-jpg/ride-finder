@@ -257,7 +257,9 @@
       section('Pending providers',data.pending_providers,'provider');
       section('Pending fares',data.pending_fares,'fare');
       section('Fare expiry warnings (30 days)',data.expiring_fares,'expiry');
-      section('Provider re-verification due (14 days)',data.provider_reviews_due,'review');\n      section('Possible duplicate providers',data.possible_duplicates||[],'duplicate');\n      section('Fare data-quality warnings',data.fare_quality_issues||[],'quality');
+      section('Provider re-verification due (14 days)',data.provider_reviews_due,'review');
+      section('Possible duplicate providers',data.possible_duplicates||[],'duplicate');
+      section('Fare data-quality warnings',data.fare_quality_issues||[],'quality');
     }catch(e){const p=document.createElement('p');p.textContent=e.message;box.append(p);}
   });
   el('newProvider').addEventListener('click', () => {
