@@ -58,6 +58,9 @@
         <div><label for="postal_code">ZIP / postal code</label><input id="postal_code" maxlength="20" placeholder="07302"></div>
       </div>
       </div>
+      <button id="fillLocation" class="secondary" type="button">Use my current location</button>
+      <p class="muted">Only use this when you are in the provider’s city. Your device location is sent to BigDataCloud to find the city, state and ZIP. Check the result before saving.</p>
+      <div id="locationStatus" class="status" role="status" aria-live="polite">Location not requested.</div>
       <div class="grid">
         <div><label for="phone">Phone</label><input id="phone" type="tel" maxlength="40"></div>
         <div><label for="website">Website</label><input id="website" type="url" placeholder="https://"></div>
@@ -152,6 +155,7 @@
 (() => {
   let ownerToken = '';
   let currentProviderId = '';
+  let locationFormVersion = 0;
   let providerCards = [];
   let providerPage = 1;
   let providerTotalPages = 1;
@@ -193,7 +197,7 @@
   }
   function lockOwner(status) {
     ++connectionAttempt;
-    ownerToken=''; currentProviderId='';
+    ownerToken=''; currentProviderId=''; locationFormVersion++;
     ['token','setupPin','confirmPin','unlockPin'].forEach(id => el(id).value='');
     el('setupAccess').classList.toggle('hidden', !!readVault());
     el('unlockAccess').classList.toggle('hidden', !readVault());
@@ -308,7 +312,7 @@
         edit.className = 'secondary';
         edit.textContent = 'Edit provider';
         edit.addEventListener('click', () => {
-          currentProviderId = p.id;
+          locationFormVersion++; currentProviderId = p.id;
           el('name').value = p.name || '';
           el('category').value = p.category || 'other';
           el('service_area').value = p.service_area || '';
@@ -485,12 +489,36 @@
     finally { button.disabled = false; }
   });
   el('newProvider').addEventListener('click', () => {
-    currentProviderId = '';
+    locationFormVersion++; currentProviderId = '';
     el('providerForm').reset();
     el('providerForm').querySelector('button[type="submit"]').textContent = 'Save provider';
     message('providerStatus', 'Ready to add a new provider.');
     el('providerForm').scrollIntoView({behavior:'smooth',block:'start'});
     el('name').focus();
+  });
+  el('fillLocation').addEventListener('click', async () => {
+    const button=el('fillLocation');
+    if(!['city','state_code','postal_code'].some(id=>!el(id).value.trim())) { message('locationStatus','City, state and ZIP are already filled; nothing changed.'); return; }
+    if((el('country_code').value.trim()||'US').toUpperCase()!=='US'){message('locationStatus','Current-location fill supports US locations only. Enter other locations manually.');return;}
+    if(!navigator.geolocation){message('locationStatus','Location is unavailable in this browser. Enter the fields manually.');return;}
+    const version=locationFormVersion; button.disabled=true;
+    message('locationStatus','Finding your current location…');
+    try {
+      const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:15000,maximumAge:0}));
+      if(version!==locationFormVersion) return;
+      const url='https://api.bigdatacloud.net/data/reverse-geocode-client?latitude='+encodeURIComponent(position.coords.latitude)+'&longitude='+encodeURIComponent(position.coords.longitude)+'&localityLanguage=en';
+      const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer'});
+      if(!response.ok)throw new Error('Location lookup unavailable. Enter the fields manually.');
+      const data=await response.json();
+      if(version!==locationFormVersion) return;
+      if((el('country_code').value.trim()||'US').toUpperCase()!=='US'||data.countryCode!=='US'){message('locationStatus','Location and form country must both be US. Enter the fields manually.');return;}
+      const subdivision=typeof data.principalSubdivisionCode==='string'?data.principalSubdivisionCode.toUpperCase():'';
+      const values={city:typeof data.city==='string'&&data.city.trim()?data.city.trim():(typeof data.locality==='string'?data.locality.trim():''),state_code:/^US-[A-Z]{2}$/.test(subdivision)?subdivision.slice(3):'',postal_code:typeof data.postcode==='string'?data.postcode.trim():''};
+      const filled=[]; for(const id of ['city','state_code','postal_code']) if(!el(id).value.trim()&&values[id]){el(id).value=values[id];filled.push(id==='state_code'?'state':id==='postal_code'?'ZIP':'city');}
+      const missing=['city','state_code','postal_code'].filter(id=>!el(id).value.trim()).map(id=>id==='state_code'?'state':id==='postal_code'?'ZIP':'city');
+      message('locationStatus',(filled.length?'Filled '+filled.join(', ')+'. ':'No blank fields could be filled. ')+(missing.length?'Not available: '+missing.join(', ')+'. Enter those manually. ':'')+'Check the location before saving.');
+    } catch(error){if(version===locationFormVersion)message('locationStatus',error.code===1?'Location permission denied. Enter the fields manually.':(error.message||'Could not get your location. Enter the fields manually.'));}
+    finally{button.disabled=false;}
   });
   el('providerForm').addEventListener('submit', async (event) => {
     event.preventDefault();
