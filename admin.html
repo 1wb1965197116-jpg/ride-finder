@@ -75,13 +75,14 @@
     <div id="providerStatus" class="status" role="status" aria-live="polite">No provider submitted.</div>
   </section>
 
-    <div id="importStatus" class="status" role="status" aria-live="polite">No import submitted.</div>
+    <div id="importStatusSummary" class="status" role="status" aria-live="polite">No import submitted.</div>
   <section id="importPanel" class="panel hidden">
     <h2>Import nationwide provider listings</h2>
     <p>Paste a JSON array of provider records. Each row must include name, category, service_area, and directory_source_url. Add country_code (default US), state_code, city, and postal_code to make nationwide filtering precise. Imports are limited to 100 records. When more than one record shares a name and country, the row is skipped for inventory review, even if locations differ. Otherwise matching city or state updates the record; conflicting locations are separate. A unique existing name with no city or state can be updated when the new row supplies a location. Unclear matches are skipped. Omitted or empty fields are kept. New records enter pending moderation and possible duplicates are flagged.</p>
     <label for="bulkProviders">Provider records (JSON)</label>
     <textarea id="bulkProviders" rows="8" placeholder='[{"name":"Example Taxi","category":"taxi","service_area":"Jersey City, NJ","phone":"+1 201 555 0100","website":"https://example.com","directory_source_url":"https://official-source.example"}]'></textarea>
     <button id="importProviders" type="button">Import provider records</button>
+    <div id="importStatus" class="status" role="status" aria-live="polite">No import submitted.</div>
 
   </section>
 
@@ -176,7 +177,7 @@
   const legacyKey = 'rideFinderOwnerToken';
   const sessionKey = 'rideFinderUnlockedTabV1';
   const importResultKey = 'rideFinderImportResultV1';
-  function importMessage(value) { message('importStatus',value); try { sessionStorage.setItem(importResultKey,value); } catch {} }
+  function importMessage(value) { message('importStatus',value); message('importStatusSummary',value); try { sessionStorage.setItem(importResultKey,value); } catch {} }
   let connectionAttempt = 0;
   const panels = ['providerPanel','reviewPanel','auditPanel','directoryPanel','importPanel','farePanel'];
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -279,15 +280,18 @@
   });
   el('importProviders').addEventListener('click',async()=>{
     const button=el('importProviders'); if(button.disabled)return; button.disabled=true;
+    let submitted=false;
     try{
       if(!ownerToken)throw Error('Owner access is locked. Unlock with your PIN, then try again. No import was submitted.');
+      let providers; try { providers=JSON.parse(el('bulkProviders').value); } catch { throw Error('Invalid JSON. Check the pasted records. No import was submitted.'); }
+      if(!Array.isArray(providers))throw new Error('Paste a JSON array of provider records. No import was submitted.');
       importMessage('Importing records…');
-      const providers=JSON.parse(el('bulkProviders').value);
-      if(!Array.isArray(providers))throw new Error('Paste a JSON array of provider records.');
+      submitted=true;
       const result=await api('/api/owner/providers/import',{method:'POST',body:JSON.stringify({providers})});
+      if(!Number.isInteger(result.created)||!Number.isInteger(result.updated)||!Number.isInteger(result.skipped)||!Number.isInteger(result.flagged_duplicates)||!Array.isArray(result.ambiguous))throw Error('Unexpected server response.');
       importMessage((result.created===0&&result.updated===0?'NO RECORDS CHANGED. ':'Import processed. ')+'Created '+result.created+', updated '+result.updated+', skipped '+result.skipped+'. '+result.flagged_duplicates+' new possible duplicates flagged for review.'+(result.ambiguous.length?' Skipped rows: '+result.ambiguous.map(x=>x.row+' ('+x.name+'): '+x.reason+(x.match_count?' '+x.match_count+' matching records; '+Object.entries(x.status_counts).map(([status,count])=>status+': '+count).join(', ')+'.':'')).join('; '):''));
       if(!result.skipped)el('bulkProviders').value='';el('loadProviders').click();el('loadReviewQueue').click();
-    }catch(e){importMessage(e.status===401?'Owner access was rejected. Unlock again before importing. No records were changed.':e.message);}
+    }catch(e){importMessage(e.status===401?'Owner access was rejected. Unlock again before importing. No records were changed.':!submitted?e.message:(e.status>=400&&e.status<500?'Import rejected ('+e.status+'): '+e.message+' No records were changed.':'Import result unknown: '+e.message+'. Check inventory before retrying; changes may have been made.'));}
     finally{button.disabled=false;}
   });
   function scheduleProviderSearch(){
@@ -576,7 +580,7 @@
     } catch (error) { message('fareStatus', error.message); }
   });
   try { localStorage.removeItem(legacyKey); } catch {}
-  let savedSession=''; try { savedSession=sessionStorage.getItem(sessionKey)||''; const prior=sessionStorage.getItem(importResultKey); if(prior)message('importStatus',prior==='Importing records…'?'Import was interrupted or its result was not received. Check inventory before retrying; changes may have been made.':prior); } catch {}
+  let savedSession=''; try { savedSession=sessionStorage.getItem(sessionKey)||''; const prior=sessionStorage.getItem(importResultKey); if(prior)importMessage(prior==='Importing records…'?'Import was interrupted or its result was not received. Check inventory before retrying; changes may have been made.':prior); } catch {}
   if(savedSession){
     const attempt=++connectionAttempt;
     connectOwner(savedSession,attempt).then(ok=>{if(ok)showConnected();}).catch(()=>{if(attempt===connectionAttempt)lockOwner('Saved tab session is no longer valid. Enter your PIN to unlock.');});
