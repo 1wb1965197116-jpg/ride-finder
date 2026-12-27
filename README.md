@@ -128,3 +128,16 @@ Run the full updated `schema.sql` against the PostgreSQL database before startin
 - The admin page includes an activity-history panel. It displays action, record type, record ID, timestamp, and structured action details.
 - Audit history is read-only from the admin interface; it does not expose owner credentials.
 - PostgreSQL CI integration tests verify that provider, fare, moderation, and directory-check actions are recorded and can be filtered.
+
+## Fare comparability and ranking
+
+Public fare results are ranked by trip fit before price. The comparison checks:
+
+- Requested passenger count against the fare's minimum and maximum passenger capacity.
+- Requested large-bag count against the published luggage capacity.
+- Requested vehicle class against the fare's published vehicle class.
+- Pickup and destination coverage against published route areas.
+
+A fare with missing capacity, luggage, vehicle-class, or route information is returned with a `comparability_status` that identifies the missing detail. It remains visible when otherwise eligible, but it is ranked after fully comparable fares. A general rate is labeled separately from a route-specific fare; it is not represented as a confirmed quote for the requested trip.
+
+The public directory still displays only approved providers and approved, verified, current USD fares. Live Uber/Lyft estimates are not claimed by this comparison. The user must confirm the final fare, vehicle and availability with the provider.
