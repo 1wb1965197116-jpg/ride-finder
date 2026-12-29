@@ -87,6 +87,7 @@ function wazeLink(query,label,navigate=false){const a=document.createElement('a'
 function updateWazeTrip(){const box=$('wazeTripLinks');box.replaceChildren();const pickup=$('pickup').value.trim(),destination=$('destination').value.trim();if(pickup&&pickup!=='Current location')box.append(wazeLink(pickup,'Open pickup in Waze'));if(destination)box.append(wazeLink(destination,'Navigate to destination in Waze',true));if(destination){const note=document.createElement('small');note.textContent='Waze navigates from your current location; confirm the destination in Waze.';box.append(note)}}
 function queryUrl(q){return 'https://www.google.com/search?q='+encodeURIComponent(q)}
 function rideAppUrl(name){
+ if(name==='Blacklane')return 'https://www.blacklane.com/en/';
  if(name==='Lyft')return 'lyft://ridetype';
  if(name!=='Uber')return null;
  const dest=state.dest;
@@ -96,14 +97,15 @@ function rideAppUrl(name){
  return 'https://m.uber.com/looking?drop%5B0%5D='+encodeURIComponent(JSON.stringify(drop));
 }
 function addRideAppLink(card,name){
- name=String(name||'').trim().toLowerCase();name=name==='uber'?'Uber':name==='lyft'?'Lyft':'';
+ name=String(name||'').trim().toLowerCase();name=name==='uber'?'Uber':name==='lyft'?'Lyft':name==='blacklane'?'Blacklane':'';
  if(!name)return;
- const a=document.createElement('a');a.className='btn';a.href=rideAppUrl(name);a.addEventListener('click',()=>{a.href=rideAppUrl(name)});a.textContent='Open '+name+' app';card.append(a);
- const note=document.createElement('small');note.textContent=name==='Lyft'?'Enter your destination in Lyft. If Lyft is not installed, install it from the App Store.':'Select a destination result to pass it to Uber; confirm the trip in Uber.';card.append(note);
+ const a=document.createElement('a');a.className='btn';a.href=rideAppUrl(name);a.addEventListener('click',()=>{a.href=rideAppUrl(name)});a.textContent=name==='Blacklane'?'Open Blacklane':'Open '+name+' app';card.append(a);
+ if(name==='Blacklane'){const phone=document.createElement('a');phone.className='inline';phone.href='tel:+14154291027';phone.textContent='Call Blacklane: +1 415 429 1027';card.append(phone)}
+ const note=document.createElement('small');note.textContent=name==='Blacklane'?'Enter pickup and destination on Blacklane; confirm the price there.':name==='Lyft'?'Enter your destination in Lyft. If Lyft is not installed, install it from the App Store.':'Select a destination result to pass it to Uber; confirm the trip in Uber.';card.append(note);
 }
 function appLinks(){
  const box=$('appRides');box.replaceChildren();
- [['Uber','Standard and available larger vehicle options'],['Lyft','Standard and available larger vehicle options']].forEach(([name,desc])=>{let d=document.createElement('div');d.className='ride';let h=document.createElement('div');h.className='ride-top';let t=document.createElement('strong');t.textContent=name;let p=document.createElement('span');p.className='pill';p.textContent='Price not found — check app';h.append(t,p);let para=document.createElement('p');para.textContent=desc+' · Enter or confirm pickup and passengers in the provider app.';d.append(h,para);addRideAppLink(d,name);box.append(d)});
+ [['Uber','Standard and available larger vehicle options'],['Lyft','Standard and available larger vehicle options'],['Blacklane','Chauffeur and limousine transfers']].forEach(([name,desc])=>{let d=document.createElement('div');d.className='ride';let h=document.createElement('div');h.className='ride-top';let t=document.createElement('strong');t.textContent=name;let p=document.createElement('span');p.className='pill';p.textContent='Price not found — check app';h.append(t,p);let para=document.createElement('p');para.textContent=desc+' · Enter or confirm pickup and passengers in the provider app.';d.append(h,para);addRideAppLink(d,name);box.append(d)});
 }
 $('pickup').addEventListener('input',()=>{state.pickup=$('pickup').value;state.coords=null;persist();showDirections();updateWazeTrip()});
 $('destination').addEventListener('input',()=>{state.destination=$('destination').value;state.dest=null;$('directionsLinks').classList.add('hidden');persist();appLinks();updateWazeTrip()});
