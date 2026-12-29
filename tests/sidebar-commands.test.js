@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');const code=html.slice(html.indexOf('function handleCheaperCommand('),html.indexOf('function handleRideCommand('));const c={};vm.runInNewContext(code,c);
+test('open commands recognize names, slips, group and misses',()=>{for(const [q,n] of [['open Blacklane','Blacklane'],['open Enterprise','Enterprise'],['open Hertz','Hertz'],['open Almo','Alamo'],['open lift','Lyft']])assert.equal(c.commandMatch(q).matches[0],n);assert.equal(c.commandMatch('open the ride apps').group,true);assert.equal(c.commandMatch('open cats').matches.length,0)});
+test('rental price requests do not guess',()=>{const out={};assert.equal(c.handleCheaperCommand('which is cheaper Hertz or Alamo',out),true);assert.match(out.textContent,/no live rental rates.*Ask Flow/)});
